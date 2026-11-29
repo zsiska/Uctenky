@@ -21,7 +21,7 @@ const fmtD=d=>{if(!d)return'';const [y,m,dd]=d.split('-');return `${+dd}. ${+m}.
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const num=v=>Math.max(0,parseInt(String(v).replace(/\D/g,''))||0);
 const plur=(n,a,b,c)=>n===1?a:n>=2&&n<=4?b:c;
-const APP_VER=58;
+const APP_VER=59;
 const DEF_PRICES=[55,35,40,30,28,25,20,18];
 
 /* ---------- IndexedDB ---------- */
@@ -1007,7 +1007,7 @@ async function localCount(img,box,pbox){
   /* rámeček přes víc řádků čárek (vyšší než ~1,7 čárky) → počítat po tazích */
   {const M=comps.filter((q,k)=>k&&member[k]);const hs=M.map(q=>q.y1-q.y0+1).sort((a,b)=>a-b);const Hm=hs.length?hs[Math.floor(hs.length/2)]:bh;
    if(M.length&&multi){const ws=M.map(q=>q.x1-q.x0+1).sort((a,b)=>a-b);const mw=ws[Math.floor(ws.length/3)]||1;let total=0;const pts=[];
-     M.forEach(q=>{const k=Math.max(1,Math.round((q.x1-q.x0+1)/Math.max(mw*1.6,1)));total+=k;for(let t=0;t<k;t++){const cx=q.x0+(q.x1-q.x0+1)*(t+.5)/k;pts.push([+((sx+cx/w*sw)/W).toFixed(4),+((sy+(q.y1+1)/h*sh)/Hh).toFixed(4)])}});
+     M.forEach(q=>{const k=Math.max(1,Math.round((q.x1-q.x0+1)/Math.max(mw*1.6,1)));total+=k;const ym=Math.round((q.y0+q.y1)/2);let xs=[];for(let x=q.x0;x<=q.x1;x++)if(lab[ym*w+x])xs.push(x);for(let t=0;t<k;t++){const cx=xs.length?xs[Math.min(xs.length-1,Math.floor(xs.length*(t+.5)/k))]:q.x0+(q.x1-q.x0+1)*(t+.5)/k;pts.push([+((sx+cx/w*sw)/W).toFixed(4),+((sy+ym/h*sh)/Hh).toFixed(4)])}});
      log('INFO','v telefonu: víc řádků – po tazích',{tahu:M.length,vysledek:total});return{c:total,pts,unsure:true}}}
   /* pásy uvnitř rámečku (víc řádků čárek v jednom rámečku) */
   const prof=new Float32Array(h);for(let y=0;y<h;y++){let s=0;for(let x=0;x<w;x++)s+=m2[y*w+x];prof[y]=s}
@@ -1020,16 +1020,15 @@ async function localCount(img,box,pbox){
   let total=0,pts=[],unsure=false;const dbg=[];const loc=[];const bestL=[];
   for(const [b0,b1] of B){const bhh=b1-b0;const lines=[];for(let k=0;k<10;k++){const y=Math.round(b0+(.3+k*.05)*bhh);if(y>=0&&y<h)lines.push({y,R:runsAt(y)})}
     if(!lines.length)continue;const counts=lines.map(l=>l.R.length).sort((a,b)=>a-b);const med=counts[Math.floor(counts.length/2)];
-    const best=lines.filter(l=>l.R.length===med).sort((a,b)=>Math.abs(a.y-(b0+bhh*.52))-Math.abs(b.y-(b0+bhh*.52)))[0]||lines[0];bestL.push(best);
-    best.R.forEach(r=>{let cx=(r[0]+r[1])/2,y=best.y;for(;y<h-1;){let got=0;for(let k=1;k<=4&&y+k<h;k++){let s=0,n=0;for(let x=Math.max(0,Math.round(cx)-4);x<=Math.min(w-1,Math.round(cx)+4);x++)if(m2[(y+k)*w+x]){s+=x;n++}if(n){cx=s/n;y+=k;got=1;break}}if(!got)break}
+    const mid=Math.max(b0,Math.min(b1,(by0+by1)/2));const best=lines.filter(l=>l.R.length===med).sort((a,b)=>Math.abs(a.y-mid)-Math.abs(b.y-mid))[0]||lines[0];bestL.push(best);
+    best.R.forEach(r=>{const cx=(r[0]+r[1])/2,y=best.y; /* tečka přímo na čárce uprostřed řádku */
       pts.push([+((sx+cx/w*sw)/W).toFixed(4),+((sy+y/h*sh)/Hh).toFixed(4)]);loc.push([cx,y])});
     total+=med;if(counts[counts.length-2]-counts[1]>2)unsure=true;dbg.push(lines.map(l=>l.R.length))}
   /* pojistka: každý zřetelný tah řádku musí mít tečku – když ji řez minul (čárky se v místě řezu dotýkají), doplnit */
   let added=0;for(let k=1;k<comps.length;k++){if(!member[k])continue;const q=comps[k];if(q.y1-q.y0+1<Hm0*.7)continue;
     const bl=bestL.find(b=>q.y0<=b.y&&q.y1>=b.y);if(!bl)continue;let xa=w,xb=-1;for(let x=q.x0;x<=q.x1;x++)if(lab[bl.y*w+x]===k){if(x<xa)xa=x;if(x>xb)xb=x}if(xb<0)continue;
     if(bl.R.some(r=>r[0]<=xb+1&&r[1]>=xa-1))continue;
-    let bx=0,bn=0;for(let x=q.x0;x<=q.x1;x++)if(lab[q.y1*w+x]===k){bx+=x;bn++}const cx=bn?bx/bn:(q.x0+q.x1)/2;
-    loc.push([cx,q.y1]);pts.push([+((sx+cx/w*sw)/W).toFixed(4),+((sy+q.y1/h*sh)/Hh).toFixed(4)]);total++;added++}
+    const cx=(xa+xb)/2;loc.push([cx,bl.y]);pts.push([+((sx+cx/w*sw)/W).toFixed(4),+((sy+bl.y/h*sh)/Hh).toFixed(4)]);total++;added++}
   if(added)unsure=true;
   log('INFO','v telefonu',{doplneno:added,tahy_radku:nm,vyrazeno_z_vedlejsich:nx,pasy:B.length,rezy:dbg,vysledek:total});
   return{c:total,pts,unsure:unsure||B.length>1}}
