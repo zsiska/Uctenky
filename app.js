@@ -21,7 +21,7 @@ const fmtD=d=>{if(!d)return'';const [y,m,dd]=d.split('-');return `${+dd}. ${+m}.
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const num=v=>Math.max(0,parseInt(String(v).replace(/\D/g,''))||0);
 const plur=(n,a,b,c)=>n===1?a:n>=2&&n<=4?b:c;
-const APP_VER=55;
+const APP_VER=56;
 const DEF_PRICES=[55,35,40,30,28,25,20,18];
 
 /* ---------- IndexedDB ---------- */
@@ -106,7 +106,21 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
 
 /* ---------- render ---------- */
 const app=$('app');
-function render(){log('UI','pohled '+view+(view==='detail'?' '+curId:''));
+/* ---------- zpět: gesto/tlačítko zpět vrací v appce o krok (okno → obrazovka → seznam), appka se nikdy „neztratí“ ---------- */
+let navPrev=null,skipPop=0;
+function navSync(){const deep=view!=='list';const st=history.state||{};
+  if(deep&&navPrev!==view+'|'+curId+'|'+debtSel){if(st.u==='view')history.replaceState({u:'view',v:view},'');else history.pushState({u:'view',v:view},'')}
+  navPrev=view+'|'+curId+'|'+debtSel}
+function goBack(){const st=history.state||{};if(st.u==='view'||st.u==='dlg'){history.back();return}backStep()}
+function backStep(){if(view==='person'){view='debts'}else if(view!=='list'){view='list'}navPrev=null;render();scrollTo(0,0)}
+addEventListener('popstate',()=>{if(skipPop){skipPop--;return}
+  const dl=[...document.querySelectorAll('dialog[open]')].pop();
+  if(dl){dl.dataset.popped='1';dl.close()}
+  else if(view!=='list'){if(view==='person'){view='debts'}else view='list';navPrev=view+'|'+curId+'|'+debtSel;render();scrollTo(0,0);if(view!=='list')history.pushState({u:'view',v:view},'')}
+  const st=history.state||{};if(!st.u||st.u==='base')history.pushState({u:'app'},'')});
+{const o=HTMLDialogElement.prototype.showModal;HTMLDialogElement.prototype.showModal=function(){const was=this.open;o.call(this);if(was)return;history.pushState({u:'dlg',id:this.id},'');
+  this.addEventListener('close',()=>{if(this.dataset.popped){delete this.dataset.popped;return}const st=history.state||{};if(st.u==='dlg'&&st.id===this.id){skipPop++;history.back()}},{once:true})}}
+function render(){log('UI','pohled '+view+(view==='detail'?' '+curId:''));setTimeout(navSync,0);
   document.querySelectorAll('[data-nav]').forEach(b=>b.setAttribute('aria-current',b.dataset.nav===(view==='detail'?'list':view==='person'?'debts':view)?'page':'false'));
   const nd=debtors().filter(d=>d.over).length;const bd=$('navdebt');if(bd){bd.hidden=!nd;bd.textContent=nd}
   $('fab').hidden=true;
@@ -1444,7 +1458,7 @@ app.addEventListener('change',async e=>{
 app.addEventListener('click',e=>{
   const rc=e.target.closest('rect[data-i]');if(rc){openZoom(+rc.dataset.i);return}
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.navGo){view=b.dataset.navGo;render();scrollTo(0,0);return}
+  if(b.dataset.navGo){if(view==='person'&&b.dataset.navGo==='debts'){goBack();return}view=b.dataset.navGo;render();scrollTo(0,0);return}
   if(b.dataset.open){curId=b.dataset.open;curPhoto=0;view='detail';render();scrollTo(0,0);return}
   if(b.dataset.filter){filter=b.dataset.filter;render();return}
   if(b.dataset.person!=null){person=b.dataset.person;render();return}
@@ -1457,7 +1471,7 @@ app.addEventListener('click',e=>{
     if(p&&(r.photos||[]).length){openZoom(r.rows.length-1);return}
     const rows=app.querySelectorAll('.row');const last=rows[rows.length-1];if(last){last.scrollIntoView({block:'center'});const inp=last.querySelector(p?'[data-f=c]':'[data-f=p]');inp&&inp.focus()}return}
   const a=b.dataset.a;if(!a)return;const r=getR(curId);
-  if(a==='back'){view='list';render();return}
+  if(a==='back'){goBack();return}
   if(a==='walk'){const f=rowsOf(r).findIndex(x=>x.q);if(f>=0)openZoom(f);return}
   if(a==='mail'){openMail([r]);return}
   if(a==='mailsum'){openMail(receipts.filter(byFilter));return}
@@ -1556,5 +1570,6 @@ async function reboot(){const st=$('rbst');const say=t=>{if(st)st.textContent=t}
     navigator.serviceWorker.register('sw.js').then(reg=>{reg.update().catch(()=>{})}).catch(()=>{});
     navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had)showUpd()})}
   if(location.search.includes('r='))history.replaceState(null,'',location.pathname+location.hash);
+  history.replaceState({u:'base'},'');history.pushState({u:'app'},'');
 })();
 }
