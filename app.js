@@ -21,7 +21,7 @@ const fmtD=d=>{if(!d)return'';const [y,m,dd]=d.split('-');return `${+dd}. ${+m}.
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const num=v=>Math.max(0,parseInt(String(v).replace(/\D/g,''))||0);
 const plur=(n,a,b,c)=>n===1?a:n>=2&&n<=4?b:c;
-const APP_VER=61;
+const APP_VER=62;
 const DEF_PRICES=[55,35,40,30,28,25,20,18];
 
 /* ---------- IndexedDB ---------- */
@@ -221,7 +221,7 @@ function renderDetail(){
 
   <div class="card"><div class="head"><b>Platby</b><span>zaplaceno ${kc(paidR(r))} z ${kc(s[1])}</span></div>
     ${pays(r).length?pays(r).map((p,i)=>`<div class="row" style="grid-template-columns:minmax(0,1fr) auto auto"><div><b>${kc(p.amount)}</b> <span class="note2">${esc(fmtD(p.date))} · ${esc(p.method)} · č. ${esc(p.no)}${p.group?' · společná platba dluhu':''}</span>${eetLine(r,p,i)}</div><button class="mini" data-a="payedit" data-pi="${i}">Doklad</button><button class="mini ghost" data-a="paydel" data-pi="${i}">Smazat</button></div>`).join(''):'<p class="pad note2">Zatím žádná platba.</p>'}
-    <div class="pad"><div class="actions">${dueR(r)>0?`<button class="pri" data-a="pay" style="flex:1;min-height:52px">Zaplatit – zbývá ${kc(dueR(r))}</button><button data-a="paypart" style="flex:1;min-height:52px">Zaplaceno částečně…</button>`:`<span style="color:var(--ok);font-weight:700">Zaplaceno celé ✓</span>`}</div>
+    <div class="pad"><div class="actions">${dueR(r)>0?`${settings.qrAcc&&toIBAN(settings.qrAcc)?'<button data-a="qrpay" style="min-height:52px">📱 QR</button>':''}<button class="pri" data-a="pay" style="flex:1;min-height:52px">Zaplatit – zbývá ${kc(dueR(r))}</button><button data-a="paypart" style="flex:1;min-height:52px">Zaplaceno částečně…</button>`:`<span style="color:var(--ok);font-weight:700">Zaplaceno celé ✓</span>`}</div>
     ${dueR(r)>0&&paidR(r)>0?`<button class="mini ghost" data-a="writeoff" style="margin-top:6px">Odepsat zbytek ${kc(dueR(r))}</button>`:''}${r.writtenOff?'<button class="mini ghost" data-a="unwrite" style="margin-top:6px">Zrušit odepsání</button>':''}</div>
   </div>
 
@@ -333,6 +333,12 @@ function renderSettings(){
     <div class="actions"><button class="pri" data-a="savedebt">Uložit</button></div>
   </div></div>
   <div class="card"><div class="pad">
+    <b>QR platba</b>
+    <p class="note2">Host zaplatí naskenováním QR kódu v bankovní aplikaci (český standard QR Platba). Zadej číslo účtu, kam mají peníze přijít.</p>
+    <div class="grid2"><div><label class="f" for="sqa">Číslo účtu</label><input id="sqa" value="${esc(settings.qrAcc||'')}" placeholder="123456789/0800 nebo CZ65…" autocomplete="off"></div>
+    <div><label class="f" for="sqn">Jméno příjemce (nepovinné)</label><input id="sqn" value="${esc(settings.qrName||'')}" placeholder="${esc(settings.issuer||'Hospoda')}"></div></div>
+    <p class="note2" id="sqast">${settings.qrAcc?(toIBAN(settings.qrAcc)?'✓ IBAN: '+toIBAN(settings.qrAcc).replace(/(.{4})/g,'$1 ').trim():'<b style="color:var(--red)">Číslo účtu nevypadá správně</b> – zadej ve tvaru 123456789/0800 nebo 19-123456789/0100'):'Bez čísla účtu se QR platba nezobrazí.'}</p>
+    <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
     <b>Doklady o zaplacení</b>
     <label class="f" for="si">Vystavuje (jméno nebo provozovna)</label><input id="si" value="${esc(settings.issuer||'')}" placeholder="Např. Hospoda U Lípy / Zdeněk Novák">
     <label class="f" for="sii">Adresa, IČO apod. (nepovinné, každý údaj na nový řádek)</label><textarea id="sii" placeholder="Náměstí 1, Dobřany&#10;IČO 12345678">${esc(settings.issuerInfo||'')}</textarea>
@@ -1272,6 +1278,22 @@ function commitPay(){
   if(d.no===payNo())settings.payNext=(settings.payNext||1)+1;
   saveSettings();
 }
+/* ---------- QR platba (český standard SPD) ---------- */
+function toIBAN(s){s=String(s||'').replace(/\s+/g,'').toUpperCase();if(!s)return null;
+  if(/^CZ\d{22}$/.test(s))return ibanOk(s)?s:null;
+  const m=s.match(/^(?:(\d{1,6})-)?(\d{2,10})\/(\d{4})$/);if(!m)return null;
+  const bban=m[3]+(m[1]||'').padStart(6,'0')+m[2].padStart(10,'0');const chk=98-mod97(bban+'123500');const ib='CZ'+String(chk).padStart(2,'0')+bban;return ibanOk(ib)?ib:null}
+function mod97(d){let r=0;for(const c of d)r=(r*10+(+c))%97;return r}
+function ibanOk(ib){const t=ib.slice(4)+ib.slice(0,4);const d=t.replace(/[A-Z]/g,c=>String(c.charCodeAt(0)-55));return mod97(d)===1}
+function spdClean(s,n){return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\*/g,' ').replace(/\s+/g,' ').trim().slice(0,n)}
+function spdString(amount,vs,msg){const ib=toIBAN(settings.qrAcc);if(!ib)return null;const p=['SPD','1.0','ACC:'+ib];if(amount>0)p.push('AM:'+(+amount).toFixed(2));p.push('CC:CZK');
+  const v=String(vs||'').replace(/\D/g,'').slice(-10);if(v)p.push('X-VS:'+v);const rn=spdClean(settings.qrName||settings.issuer,35);if(rn)p.push('RN:'+rn);const mm=spdClean(msg,60);if(mm)p.push('MSG:'+mm);return p.join('*')}
+function qrCanvas(text,px){const q=qrcode(0,'M');q.addData(text);q.make();const n=q.getModuleCount(),m=4,cell=Math.max(2,Math.floor(px/(n+m*2)));const c=document.createElement('canvas');c.width=c.height=cell*(n+m*2);
+  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#000';for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(q.isDark(r,k))g.fillRect((k+m)*cell,(r+m)*cell,cell,cell);return c}
+function showQR(amount,vs,msg,who){const t=spdString(amount,vs,msg);if(!t){toast('Nejdřív zadej číslo účtu v Nastavení → QR platba',true);return false}
+  const box=$('qrbox');box.innerHTML='';const c=qrCanvas(t,640);c.style.width='min(78vw,360px)';c.style.height='auto';c.style.imageRendering='pixelated';box.append(c);
+  $('qramt').textContent=kc(amount);$('qrinfo').textContent=[who?'Platí: '+who:'',vs?'VS '+String(vs).replace(/\D/g,'').slice(-10):'',spdClean(settings.qrName||settings.issuer,35)].filter(Boolean).join(' · ');
+  log('INFO','QR platba',{castka:amount,vs});$('qrd').showModal();return true}
 const fileBase=()=>`doklad-${payData().no.replace(/[^\w-]+/g,'-')}-${(payData().payer||'').normalize('NFD').replace(/[^\w]+/g,'-')}`.replace(/-+$/,'');
 const payText=()=>{const d=payData();return `Potvrzení o zaplacení č. ${d.no}\n${d.payer||''} zaplatil(a) ${kc(d.amount)} (${d.method}) dne ${fmtD(d.date)}.\n${d.note?d.note+'\n':''}Platbu přijal(a): ${d.by||settings.issuer||''}`};
 async function shareFile(file,fallbackName){
@@ -1292,6 +1314,9 @@ $('pimg').onclick=async()=>{const st=$('pst');try{
   const how=await shareFile(new File([blob],name,{type:'image/jpeg'}),name);
   st.className='status ok';st.textContent=how==='shared'?'Obrázek dokladu předán ke sdílení.':'Uloženo jako '+name;
 }catch(e){if(e&&e.name==='NoAmount')return;if(e&&e.name==='AbortError'){st.textContent='';return}st.className='status err';st.textContent='Obrázek se nepodařilo vytvořit.'}};
+$('pqrb').onclick=()=>{const amt=num($('pamt').value);if(!(amt>0)){toast('Zadej částku',true);return}if(showQR(amt,$('pno').value,'Utrata '+($('pwho').value||'')+' '+$('pno').value,$('pwho').value))$('pmeth').value='QR platba'};
+$('qrx').onclick=()=>$('qrd').close();
+$('qrpaid').onclick=()=>{$('qrd').close();$('pmeth').value='QR platba';$('pok').click()};
 $('pmail').onclick=()=>{try{commitPay()}catch(e){return}if(payR.isGroup){$('pay').close();openReminder(payR.name,true);return}if(claudeMcp){$('pay').close();openMail([payR],true);return}const d=payData();location.href=`mailto:${encodeURIComponent(settings.email||'').replace(/%40/g,'@')}?subject=${encodeURIComponent('Potvrzení o zaplacení č. '+d.no)}&body=${encodeURIComponent(payText()+'\n\n'+receiptText(payR)+'\n\n(PDF dokladu pošli přes „Odeslat PDF“.)')}`};
 $('pamt').addEventListener('input',()=>{});
 $('pquick').onclick=e=>{const b=e.target.closest('[data-amt]');if(!b)return;$('pamt').value=b.dataset.amt;queuePrev()};
@@ -1446,6 +1471,7 @@ app.addEventListener('change',async e=>{
   if(t.id==='srm'){settings.readMode=t.value;saveSettings();toast(t.value==='exact'?'Důkladné čtení':t.value==='local'?'Počítání v telefonu bez AI':'Rychlé čtení');render();return}
   if(t.id==='sfree'){settings.freeMode=t.checked;saveSettings();toast(t.checked?'Pravidla pro bezplatný klíč zapnuta':'Pravidla vypnuta – dotazy jdou souběžně');render();return}
   if(t.id==='sfgap'){settings.freeGap=Math.min(30,Math.max(1,num(t.value)||6));saveSettings();toast('Odstup '+settings.freeGap+' s');return}
+  if(t.id==='sqa'||t.id==='sqn'){settings.qrAcc=$('sqa').value.trim();settings.qrName=$('sqn').value.trim();saveSettings();toast(settings.qrAcc&&!toIBAN(settings.qrAcc)?'Číslo účtu nevypadá správně':'QR platba uložena');render();return}
   if(t.id==='shw'){settings.hwNote=t.value;saveSettings();toast('Poznámka k písmu uložena');return}
   if(t.dataset.hwp){const s=hwSamples.find(s=>s.id===t.dataset.hwp);if(s){s.price=num(t.value);saveHw();toast('Vzor upraven')}return}
   if(t.id==='sbig'){settings.big=t.checked;document.body.classList.toggle('obs',t.checked);saveSettings();return}
@@ -1491,6 +1517,7 @@ app.addEventListener('click',e=>{
   if(a==='showlog'){const v=$('logv');v.hidden=!v.hidden;v.textContent=logText();v.scrollTop=1e9;return}
   if(a==='clearlog'){LOG.length=0;try{localStorage.removeItem('uctenky-log')}catch(e){}log('INFO','log smazán');toast('Log smazán');return}
   if(a==='pay'){openPay(r);return}
+  if(a==='qrpay'){openPay(r);setTimeout(()=>$('pqrb').click(),60);return}
   if(a==='paypart'){openPay(r,null,true);return}
   if(a==='payedit'){openPay(r,+b.dataset.pi);return}
   if(a==='paydel'){const pi=+b.dataset.pi;const p=pays(r)[pi];ask('Smazat platbu?',`Platba ${kc(p.amount)} z ${fmtD(p.date)} (doklad č. ${p.no}) se smaže a částka se znovu započítá do dluhu.${p.eet&&/ok/.test(p.eet.state)?' Pozor: platba už je v EET – smazání ji z EET neodstraní.':''}`,'Ano, smazat',()=>{snapAll('Platba smazána');if(p.group){receipts.forEach(x=>{const k=pays(x).filter(q=>q.group===p.group&&q.issuedAt===p.issuedAt);if(k.length){x.payments=pays(x).filter(q=>!k.includes(q));save(x)}})}else{r.payments=pays(r).filter((_,i)=>i!==pi);save(r)}render();offerUndo('Platba smazána')});return}
@@ -1544,7 +1571,7 @@ async function reboot(){const st=$('rbst');const say=t=>{if(st)st.textContent=t}
   try{const t=await (await fetch('sw.js?'+Date.now(),{cache:'no-store'})).text();const m=t.match(/uctenky-v(\d+)/);nv=m?+m[1]:null}catch(e){}
   log('INFO','restart',{mam:APP_VER,server:nv});
   say(nv&&nv>APP_VER?`Stahuji verzi ${nv}…`:'Načítám aplikaci znovu…');
-  try{await Promise.all(['./','index.html','app.js','sw.js','manifest.webmanifest'].map(f=>fetch(f,{cache:'reload'}).catch(()=>null)))}catch(e){}
+  try{await Promise.all(['./','index.html','app.js','qr.js','sw.js','manifest.webmanifest'].map(f=>fetch(f,{cache:'reload'}).catch(()=>null)))}catch(e){}
   try{if(window.caches){for(const k of await caches.keys())await caches.delete(k)}}catch(e){}
   try{if(navigator.serviceWorker){for(const r of await navigator.serviceWorker.getRegistrations())await r.unregister()}}catch(e){}
   say('Restartuji…');setTimeout(()=>location.replace(location.pathname+'?r='+Date.now()),400)}

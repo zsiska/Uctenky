@@ -396,7 +396,18 @@ dialog .dh button{min-height:48px}
     <img id="pprev" alt="Náhled dokladu" style="width:100%;border:1px solid var(--line);border-radius:10px;background:#fff">
     <p class="status" id="pst"></p>
   </div>
-  <div class="df" style="flex-direction:column;align-items:stretch"><button id="pok" class="pri" style="min-height:52px;font-size:17px">Potvrdit platbu</button><div class="actions"><button id="ppdf" style="flex:1">Odeslat PDF</button><button id="pimg" style="flex:1">Jako obrázek</button><button id="pmail" style="flex:1">E-mail (text)</button></div></div>
+  <div class="df" style="flex-direction:column;align-items:stretch"><button id="pqrb" style="min-height:52px;font-size:17px">📱 Zaplatit přes QR kód</button><button id="pok" class="pri" style="min-height:52px;font-size:17px">Potvrdit platbu</button><div class="actions"><button id="ppdf" style="flex:1">Odeslat PDF</button><button id="pimg" style="flex:1">Jako obrázek</button><button id="pmail" style="flex:1">E-mail (text)</button></div></div>
+</div></dialog>
+
+<dialog id="qrd"><div class="dl">
+  <div class="dh"><b>QR platba</b><button id="qrx">Zavřít</button></div>
+  <div class="db" style="text-align:center">
+    <div style="font-size:34px;font-weight:800" id="qramt"></div>
+    <div id="qrbox" style="background:#fff;border-radius:16px;padding:10px;display:inline-block;margin:10px auto"></div>
+    <p class="note2" id="qrinfo"></p>
+    <p class="note2">Host naskenuje kód v bankovní aplikaci (QR platba). Až platbu potvrdí, klepni níže.</p>
+  </div>
+  <div class="df"><button id="qrpaid" class="pri" style="flex:1;min-height:56px;font-size:18px">Zaplaceno ✓</button></div>
 </div></dialog>
 
 <dialog id="done"><div class="dl">
@@ -432,6 +443,7 @@ dialog .dh button{min-height:48px}
 
 <div id="learn" hidden role="status"><span id="learnt"></span><button id="learny" class="pri">Ano</button><button id="learnn">Ne</button></div>
 <div id="undo" hidden role="status"><span id="undot"></span><button id="undob">↶ Vrátit</button></div>
+<script src="qr.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
