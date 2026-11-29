@@ -292,8 +292,9 @@ svg g.lbl text{fill:#fff;stroke:none;font-family:-apple-system,system-ui,sans-se
 svg circle.pt{fill:#18c964;fill-opacity:.85;stroke:#fff;stroke-width:.0015}
 svg text.ptn{fill:#0b6b34;stroke:#fff;stroke-width:.003;paint-order:stroke;font-family:sans-serif;font-weight:800;text-anchor:middle}
 /* okna nikdy pod výřez/hodiny nahoře; hlavička s Zavřít vždy vidět */
-dialog{max-height:calc(100dvh - env(safe-area-inset-top) - 14px)!important;margin-top:auto}
-body.obs dialog{max-height:calc(100dvh - env(safe-area-inset-top) - 10px)!important}
+dialog:not(#zoom){max-height:calc(100vh - max(env(safe-area-inset-top),52px) - 10px)!important}
+@supports(height:100dvh){dialog:not(#zoom){max-height:calc(100dvh - max(env(safe-area-inset-top),52px) - 10px)!important}}
+dialog:not(#zoom)[open]{margin-top:auto!important;margin-bottom:0!important;border-radius:20px 20px 0 0}
 dialog .dh{position:sticky;top:0;z-index:5;background:var(--paper)}
 dialog .dh button{min-height:48px}
 </style>
