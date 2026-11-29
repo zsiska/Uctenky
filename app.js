@@ -21,7 +21,7 @@ const fmtD=d=>{if(!d)return'';const [y,m,dd]=d.split('-');return `${+dd}. ${+m}.
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const num=v=>Math.max(0,parseInt(String(v).replace(/\D/g,''))||0);
 const plur=(n,a,b,c)=>n===1?a:n>=2&&n<=4?b:c;
-const APP_VER=62;
+const APP_VER=63;
 const DEF_PRICES=[55,35,40,30,28,25,20,18];
 
 /* ---------- IndexedDB ---------- */
@@ -1290,7 +1290,9 @@ function spdString(amount,vs,msg){const ib=toIBAN(settings.qrAcc);if(!ib)return 
   const v=String(vs||'').replace(/\D/g,'').slice(-10);if(v)p.push('X-VS:'+v);const rn=spdClean(settings.qrName||settings.issuer,35);if(rn)p.push('RN:'+rn);const mm=spdClean(msg,60);if(mm)p.push('MSG:'+mm);return p.join('*')}
 function qrCanvas(text,px){const q=qrcode(0,'M');q.addData(text);q.make();const n=q.getModuleCount(),m=4,cell=Math.max(2,Math.floor(px/(n+m*2)));const c=document.createElement('canvas');c.width=c.height=cell*(n+m*2);
   const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#000';for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(q.isDark(r,k))g.fillRect((k+m)*cell,(r+m)*cell,cell,cell);return c}
-function showQR(amount,vs,msg,who){const t=spdString(amount,vs,msg);if(!t){toast('Nejdřív zadej číslo účtu v Nastavení → QR platba',true);return false}
+function loadQRLib(){return new Promise((ok,ko)=>{if(typeof qrcode!=='undefined')return ok();const s=document.createElement('script');s.src='qr.js?'+APP_VER;s.onload=()=>ok();s.onerror=()=>ko(new Error('knihovna QR se nenačetla'));document.head.append(s)})}
+async function showQR(amount,vs,msg,who){try{await loadQRLib();return showQR1(amount,vs,msg,who)}catch(e){log('CHYBA','QR platba',errInfo(e));toast('QR kód se nepodařilo vytvořit: '+(e&&e.message||e),true);return false}}
+function showQR1(amount,vs,msg,who){log('UI','QR platba – otevírám',{castka:amount,ucet:!!settings.qrAcc});const t=spdString(amount,vs,msg);if(!t){toast(settings.qrAcc?'Číslo účtu v Nastavení nevypadá správně':'Nejdřív zadej číslo účtu v Nastavení → QR platba',true);return false}
   const box=$('qrbox');box.innerHTML='';const c=qrCanvas(t,640);c.style.width='min(78vw,360px)';c.style.height='auto';c.style.imageRendering='pixelated';box.append(c);
   $('qramt').textContent=kc(amount);$('qrinfo').textContent=[who?'Platí: '+who:'',vs?'VS '+String(vs).replace(/\D/g,'').slice(-10):'',spdClean(settings.qrName||settings.issuer,35)].filter(Boolean).join(' · ');
   log('INFO','QR platba',{castka:amount,vs});$('qrd').showModal();return true}
@@ -1314,8 +1316,9 @@ $('pimg').onclick=async()=>{const st=$('pst');try{
   const how=await shareFile(new File([blob],name,{type:'image/jpeg'}),name);
   st.className='status ok';st.textContent=how==='shared'?'Obrázek dokladu předán ke sdílení.':'Uloženo jako '+name;
 }catch(e){if(e&&e.name==='NoAmount')return;if(e&&e.name==='AbortError'){st.textContent='';return}st.className='status err';st.textContent='Obrázek se nepodařilo vytvořit.'}};
-$('pqrb').onclick=()=>{const amt=num($('pamt').value);if(!(amt>0)){toast('Zadej částku',true);return}if(showQR(amt,$('pno').value,'Utrata '+($('pwho').value||'')+' '+$('pno').value,$('pwho').value))$('pmeth').value='QR platba'};
+$('pqrb').onclick=async()=>{const amt=num($('pamt').value);if(!(amt>0)){toast('Zadej částku, kterou host platí',true);$('pamt').focus();return}if(await showQR(amt,$('pno').value,'Utrata '+($('pwho').value||'')+' '+$('pno').value,$('pwho').value))$('pmeth').value='QR platba'};
 $('qrx').onclick=()=>$('qrd').close();
+$('qrbox').onclick=()=>{const c=$('qrbox').querySelector('canvas');if(c)c.style.width=c.style.width.includes('94vw')?'min(78vw,360px)':'min(94vw,560px)'};
 $('qrpaid').onclick=()=>{$('qrd').close();$('pmeth').value='QR platba';$('pok').click()};
 $('pmail').onclick=()=>{try{commitPay()}catch(e){return}if(payR.isGroup){$('pay').close();openReminder(payR.name,true);return}if(claudeMcp){$('pay').close();openMail([payR],true);return}const d=payData();location.href=`mailto:${encodeURIComponent(settings.email||'').replace(/%40/g,'@')}?subject=${encodeURIComponent('Potvrzení o zaplacení č. '+d.no)}&body=${encodeURIComponent(payText()+'\n\n'+receiptText(payR)+'\n\n(PDF dokladu pošli přes „Odeslat PDF“.)')}`};
 $('pamt').addEventListener('input',()=>{});
@@ -1517,7 +1520,7 @@ app.addEventListener('click',e=>{
   if(a==='showlog'){const v=$('logv');v.hidden=!v.hidden;v.textContent=logText();v.scrollTop=1e9;return}
   if(a==='clearlog'){LOG.length=0;try{localStorage.removeItem('uctenky-log')}catch(e){}log('INFO','log smazán');toast('Log smazán');return}
   if(a==='pay'){openPay(r);return}
-  if(a==='qrpay'){openPay(r);setTimeout(()=>$('pqrb').click(),60);return}
+  if(a==='qrpay'){openPay(r);setTimeout(()=>$('pqrb').click(),120);return}
   if(a==='paypart'){openPay(r,null,true);return}
   if(a==='payedit'){openPay(r,+b.dataset.pi);return}
   if(a==='paydel'){const pi=+b.dataset.pi;const p=pays(r)[pi];ask('Smazat platbu?',`Platba ${kc(p.amount)} z ${fmtD(p.date)} (doklad č. ${p.no}) se smaže a částka se znovu započítá do dluhu.${p.eet&&/ok/.test(p.eet.state)?' Pozor: platba už je v EET – smazání ji z EET neodstraní.':''}`,'Ano, smazat',()=>{snapAll('Platba smazána');if(p.group){receipts.forEach(x=>{const k=pays(x).filter(q=>q.group===p.group&&q.issuedAt===p.issuedAt);if(k.length){x.payments=pays(x).filter(q=>!k.includes(q));save(x)}})}else{r.payments=pays(r).filter((_,i)=>i!==pi);save(r)}render();offerUndo('Platba smazána')});return}
