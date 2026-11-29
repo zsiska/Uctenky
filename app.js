@@ -21,7 +21,7 @@ const fmtD=d=>{if(!d)return'';const [y,m,dd]=d.split('-');return `${+dd}. ${+m}.
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const num=v=>Math.max(0,parseInt(String(v).replace(/\D/g,''))||0);
 const plur=(n,a,b,c)=>n===1?a:n>=2&&n<=4?b:c;
-const APP_VER=59;
+const APP_VER=60;
 const DEF_PRICES=[55,35,40,30,28,25,20,18];
 
 /* ---------- IndexedDB ---------- */
@@ -178,7 +178,7 @@ function svgPhoto(r,pi,vb,mode,selIdx,extra){
         const lx=Math.min(x.box[0]+.004,1-tw-.004),ly=x.box[1]*H+.004;inner+=`<g class="lbl${x.q?' q':''}"><rect x="${lx}" y="${ly}" width="${tw}" height="${fs*1.3}" rx="${fs*.25}"/><text x="${lx+.005}" y="${ly+fs*.98}" style="font-size:${fs}px">${esc(lbl)}</text></g>`}}
     if(i===selIdx)(x.spots||[]).forEach(s=>inner+=rect(s,'s'));
     if(i===selIdx&&x.pbox)inner+=rect(x.pbox,'pb');
-    if(i===selIdx&&mode==='one'&&x.pts&&x.pts.length){const R=Math.max(.0035,Math.min(.007,(x.box[3]-x.box[1])*H*.05));x.pts.forEach((p,k)=>{inner+=`<circle class="pt" cx="${p[0]}" cy="${p[1]*H}" r="${R}"/>`+((k+1)%5===0||k===x.pts.length-1?`<text class="ptn" x="${p[0]}" y="${p[1]*H+R*4.2}" style="font-size:${R*3}px">${k+1}</text>`:'')})}
+    if(i===selIdx&&mode==='one'&&x.pts&&x.pts.length){const ymid=x.box?(x.box[1]+x.box[3])/2:null;const P=x.local||!ymid?x.pts:x.pts.map(p=>[p[0],ymid]); /* tečky AI vždy v jedné řadě uprostřed řádku */const R=Math.max(.0035,Math.min(.007,(x.box[3]-x.box[1])*H*.05));P.forEach((p,k)=>{inner+=`<circle class="pt" cx="${p[0]}" cy="${p[1]*H}" r="${R}"/>`+((k+1)%5===0||k===P.length-1?`<text class="ptn" x="${p[0]}" y="${p[1]*H+R*4.2}" style="font-size:${R*3}px">${k+1}</text>`:'')})}
     if(i===selIdx&&mode==='one'&&x.box&&(x.ga||x.bad)){const bh=(x.box[3]-x.box[1])*H,ty=x.box[1]*H,by=x.box[3]*H,fs=Math.max(.016,Math.min(.034,bh*.3));
       const diff=seeDiff(x);
       (x.ga||[]).forEach((g,k)=>{inner+=`<g class="gA${diff.a.has(k)?' dif':''}"><line x1="${g[0]}" y1="${ty}" x2="${g[0]}" y2="${by}"/><rect x="${g[0]-fs*.62}" y="${ty-fs*1.25}" width="${fs*1.24}" height="${fs*1.15}" rx="${fs*.25}"/><text x="${g[0]}" y="${ty-fs*.67}" style="font-size:${fs*.85}px">${g[1]}</text></g>`});
@@ -550,7 +550,7 @@ $('zre').onclick=async()=>{const r=getR(curId),x=rowsOf(r)[zCur];const b=$('zre'
 $('zoom').addEventListener('close',()=>render());
 $('zoom').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const r=getR(curId),x=rowsOf(r)[zCur];
-  if(b.dataset.z){zMode=b.dataset.z;if(zMode==='tap'){const x0=rowsOf(getR(curId))[zCur];const p0=(getR(curId).photos||[])[x0.ph||0]||{};const H0=(p0.h&&p0.w)?p0.h/p0.w:1.4;tapMarks=x0&&x0.pts?x0.pts.map(p=>[p[0],p[1]*H0,1]):[];tap5=false;if(tapMarks.length)toast('Body AI jsou předvyplněné – klepnutím na bod ho odebereš, jinam přidáš')}renderZoom();return}
+  if(b.dataset.z){zMode=b.dataset.z;if(zMode==='tap'){const x0=rowsOf(getR(curId))[zCur];const p0=(getR(curId).photos||[])[x0.ph||0]||{};const H0=(p0.h&&p0.w)?p0.h/p0.w:1.4;tapMarks=x0&&x0.pts?x0.pts.map(p=>[p[0],(x0.local||!x0.box?p[1]:(x0.box[1]+x0.box[3])/2)*H0,1]):[];tap5=false;if(tapMarks.length)toast('Body AI jsou předvyplněné – klepnutím na bod ho odebereš, jinam přidáš')}renderZoom();return}
   if(b.dataset.zoom){zLevel=Math.min(4,Math.max(1,zLevel+(b.dataset.zoom==='+'?1:-1)));if(zMode==='mark')zMode=x.box?'row':'all';renderZoom();return}
   if(b.id==='zpe'){zPrice=!zPrice;renderZoom();return}
   if(b.dataset.zp){let v=b.dataset.zp;if(v==='jina'){v=prompt('Správná cena v Kč',x.p);if(v==null)return}v=num(v);if(!v)return;
@@ -749,7 +749,7 @@ Postupuj zleva doprava a počítej po skupinách, pečlivě, čárku po čárce.
 Ke každému výřezu vrať i SKUPINY, jak jsi je počítal zleva doprava: "groups":[{"x":0.21,"n":5},…] – x je vodorovný střed skupiny jako zlomek šířky výřezu (0 = levý okraj, 1 = pravý), n = počet čárek ve skupině (plný plotek = 5). Součet n musí být count.
 Nejasná místa dej do "bad":[{"x":0.62,"why":"krátce česky, např. dvě čárky splývají"}].
 Pokud ve výřezu vidíš na začátku jiného řádku nebo jiné skupiny JINOU napsanou cenu než vyznačenou (výřez zabírá víc položek), vypiš ji do "other_prices":[18,35] a počítej jen čárky k vyznačené ceně.
-NEJDŮLEŽITĚJŠÍ: neodhaduj počet. Projdi výřez zleva doprava a ke KAŽDÉ jednotlivé čárce dej bod do "points" jako [y, x] v rozsahu 0–1000 vzhledem k výřezu (bod přesně na SPODNÍ konec čárky – tam, kde čárka dole končí). Šikmá přeškrtávací čárka plotku je taky jedna čárka = jeden bod na jejím spodním konci (plotek = 5 bodů). Nic nevynechej, nic nepočítej dvakrát. "count" = počet bodů.
+NEJDŮLEŽITĚJŠÍ: neodhaduj počet. Projdi výřez zleva doprava a ke KAŽDÉ jednotlivé čárce dej bod do "points" jako [y, x] v rozsahu 0–1000 vzhledem k výřezu (bod přesně NA čárce v polovině její výšky – uprostřed řádku). Šikmá přeškrtávací čárka plotku je taky jedna čárka = jeden bod na ní (kousek vedle křížení) (plotek = 5 bodů). Nic nevynechej, nic nepočítej dvakrát. "count" = počet bodů.
 Odpověz POUZE JSONem: {"counts":[{"id":1,"count":13,"points":[[500,120],[510,150]],"groups":[{"x":0.2,"n":5},{"x":0.4,"n":5},{"x":0.58,"n":3}],"bad":[],"uncertain":false,"note":""}]} – id je číslo výřezu.`;
 /* Gemini zná rámečky nativně jako box_2d [ymin,xmin,ymax,xmax] v 0–1000 */
 const G_BOX=()=>!isOAI()&&!!settings.aiKey;
