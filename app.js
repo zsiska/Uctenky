@@ -21,7 +21,7 @@ const fmtD=d=>{if(!d)return'';const [y,m,dd]=d.split('-');return `${+dd}. ${+m}.
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const num=v=>Math.max(0,parseInt(String(v).replace(/\D/g,''))||0);
 const plur=(n,a,b,c)=>n===1?a:n>=2&&n<=4?b:c;
-const APP_VER=73;
+const APP_VER=74;
 const DEF_PRICES=[55,35,40,30,28,25,20,18];
 
 /* ---------- IndexedDB ---------- */
@@ -234,7 +234,7 @@ function renderDetail(){
     ${photos.length?'':'<p class="note2 pad" style="padding-top:0">Tip pro přesné čtení: fotit kolmo shora, při dobrém světle a bez stínu, účtenku narovnat a nechat vyplnit celý snímek. Dlouhou účtenku vyfoť po částech.</p>'}
     ${photos.length?`<div class="pad" style="padding-top:0">
       <details open><summary style="min-height:44px;display:flex;align-items:center;font-weight:600">Fotka s řádky (klepni na rámeček)</summary>${svgPhoto(r,curPhoto,null,'all',-1)}</details>
-      <div class="actions" style="margin-top:8px">${rowsOf(r).some(x=>x.box&&(x.ph||0)===curPhoto)?`<button data-a="localall"${settings.readMode==='local'?' class="pri"':''}>📱 Spočítat v telefonu (bez AI)</button>`:''}${hasAI()?`<button class="${settings.readMode==='local'||settings.autoAI===false?'ghost':'pri'}" data-a="ai" ${navigator.onLine?'':'disabled'}>${r.pendingAI?'Čeká na internet – přečíst teď':'Přečíst čárky z fotky (AI)'}</button>`:`<button class="ghost" data-nav-go="settings">Zapnout čtení čárek přes AI</button>`}<button class="mini ghost" data-a="delphoto" style="margin-left:auto;color:var(--red)">Smazat fotku</button></div>
+      <div class="actions" style="margin-top:8px"><button data-a="localall"${settings.readMode==='local'||settings.autoAI===false?' class="pri"':''}>📱 Spočítat v telefonu (bez AI)</button>${hasAI()?`<button class="${settings.readMode==='local'||settings.autoAI===false?'ghost':'pri'}" data-a="ai" ${navigator.onLine?'':'disabled'}>${r.pendingAI?'Čeká na internet – přečíst teď':'Přečíst čárky z fotky (AI)'}</button>`:`<button class="ghost" data-nav-go="settings">Zapnout čtení čárek přes AI</button>`}<button class="mini ghost" data-a="delphoto" style="margin-left:auto;color:var(--red)">Smazat fotku</button></div>
       ${settings.readMode==='local'?'<p class="note2">Bez AI: dole klepni na cenu, na fotce táhni prstem přes její čárky (bez ceny) – appka je spočítá a pod každou dá tečku.</p>':''}${hasAI()&&!navigator.onLine?'<p class="note2">Čtení přes AI potřebuje internet. Počítat ručně jde i offline.</p>':''}
     </div>`:''}
   </div>
@@ -579,7 +579,8 @@ $('zoom').addEventListener('click',e=>{
   if(b.dataset.zoom){zLevel=Math.min(4,Math.max(1,zLevel+(b.dataset.zoom==='+'?1:-1)));if(zMode==='mark')zMode=x.box?'row':'all';renderZoom();return}
   if(b.id==='zpe'){zPrice=!zPrice;renderZoom();return}
   if(b.dataset.zp){let v=b.dataset.zp;if(v==='jina'){v=prompt('Správná cena v Kč',x.p);if(v==null)return}v=num(v);if(!v)return;
-    const old=+x.p;snap([r]);x.p=v;x.pq=0;x.palts=null;if(x.q&&!x.alts)x.q=0;zPrice=false;save(r);renderZoom();
+    const old=+x.p;snap([r]);x.p=v;x.pq=0;x.palts=null;if(x.q&&!x.alts)x.q=0;zPrice=false;
+    if(x.lid)rowsOf(r).forEach(y=>{if(y!==x&&y.cof===x.lid&&(y.ph||0)===(x.ph||0)){y.p=v;y.pq=0;y.palts=null;if(y.q&&!y.alts)y.q=0}});save(r);renderZoom();
     if(old!==v){const from=x.pai||old;offerLearn(r,x,from,v);if(!x.ai)toast(`Cena nastavena ${v} Kč`)}return}
   if(b.dataset.alt){snap([r]);x.c=+b.dataset.alt;save(r);renderZoom();toast(`Nastaveno ${x.c} ks`);return}
   const d=b.dataset.d;if(!d)return;
@@ -1080,6 +1081,52 @@ function dropPriceDots(rows){for(const x of rows){if(x.solo||!x.pbox||!x.pts||!x
   const n0=x.pts.length;x.pts=x.pts.filter(p=>!isD(p));log('INFO','čtení: tečky na číslicích ceny vyřazeny',{cena:x.p,k,pred:x.c});
   if(x.c===n0){x.c=Math.max(1,x.c-k);x.note=(x.note?x.note+' · ':'')+`Číslice ceny nejsou čárky (−${k}) → ${x.c} ks.`}
   else{x.q=1;x.alts=[...new Set([...(x.alts||[]),x.c,Math.max(1,x.c-k)])].sort((m,n)=>m-n);x.note=(x.note?x.note+' · ':'')+`Možná započítané číslice ceny – zkontroluj.`}}}
+
+/* ---------- celá účtenka v telefonu bez AI: najít řádky, oddělit cenu vlevo, spočítat čárky ---------- */
+async function autoRows(img,ph){const F=findStrokes(img);if(!F||!F.all.length)throw{code:'empty',msg:'Na fotce jsem nenašel papír s čárkami. Vyfoť účtenku celou, rovně, na tmavším podkladu.'};
+  const hs=F.strokes.map(s=>s.box[3]-s.box[1]).sort((a,b)=>a-b);const mH=hs.length?hs[Math.floor(hs.length/2)]:.03;
+  const C=F.all.filter(c=>c.box[3]-c.box[1]>=mH*.15).map(c=>({...c,cy:(c.box[1]+c.box[3])/2,h:c.box[3]-c.box[1],w:(c.box[2]-c.box[0])*F.ar}));
+  const pl=F.paper[0],PW=F.PW;
+  const isTally=c=>c.one?c.bar<3.2&&c.w<=c.h*.75:(c.h>=mH*.75&&c.w<=c.h*.45);
+  /* sloupec cen: nejlevější netvarové tahy (číslice); hranice = levá čtvrtina papíru */
+  const zone=pl+PW*.26;const D=C.filter(c=>c.box[0]<zone&&c.box[2]<zone+PW*.15&&!isTally(c)&&c.h<mH*1.4).sort((a,b)=>a.cy-b.cy);
+  const P=[];for(const c of D){const q=P[P.length-1];if(q&&c.cy-q.cy<mH*.5&&c.box[0]-q.box[2]<PW*.12){q.items.push(c);q.box=[Math.min(q.box[0],c.box[0]),Math.min(q.box[1],c.box[1]),Math.max(q.box[2],c.box[2]),Math.max(q.box[3],c.box[3])];q.cy=(q.box[1]+q.box[3])/2}else P.push({items:[c],box:c.box.slice(),cy:c.cy})}
+  /* cena = aspoň 2 znaky nebo jeden výrazný znak; drobnosti (tečky, pomlčky) pryč */
+  /* k číslicím přibrat sousední znaky, které vypadají jako čárka: „1“ vlevo (145, 18), „5“ s čárou nahoře vpravo */
+  {const inD=new Set(D);const vo=(a,b)=>Math.min(a.box[3],b.box[3])-Math.max(a.box[1],b.box[1])>Math.min(a.h,b.box[3]-b.box[1])*.4;
+   for(const q of P){for(let it=0;it<3;it++){for(const c of C){if(inD.has(c)||c.h>mH*1.3||!vo(c,q))continue;
+       const left=c.box[2]<=q.box[0]+.004&&q.box[0]-c.box[2]<PW*.03,right=c.box[0]>=q.box[2]-.004&&c.box[0]-q.box[2]<PW*.02&&(c.bar>2.4||!c.one);
+       if(left||right){q.items.push(c);inD.add(c);q.box=[Math.min(q.box[0],c.box[0]),Math.min(q.box[1],c.box[1]),Math.max(q.box[2],c.box[2]),Math.max(q.box[3],c.box[3])];q.cy=(q.box[1]+q.box[3])/2}}}}
+   D.length=0;D.push(...inD)}
+  let prices=P.filter(q=>q.items.length>=2||(q.box[2]-q.box[0])*F.ar>Math.min(mH*.4,(q.box[3]-q.box[1])*.6));
+  /* ceny jsou pod sebou v jednom sloupci: co z něj vybočuje (nadpis, okraj, stůl), pryč */
+  if(prices.length>=3){const xs=prices.map(q=>q.box[0]).sort((a,b)=>a-b);const mx=xs[Math.floor(xs.length/2)];
+    prices.forEach(q=>{q.items=q.items.filter(c=>c.box[2]>mx-PW*.03&&c.box[0]<mx+PW*.2)});prices=prices.filter(q=>q.items.length);
+    prices.forEach(q=>{q.box=[Math.min(...q.items.map(c=>c.box[0])),Math.min(...q.items.map(c=>c.box[1])),Math.max(...q.items.map(c=>c.box[2])),Math.max(...q.items.map(c=>c.box[3]))];q.cy=(q.box[1]+q.box[3])/2});
+    prices=prices.filter(q=>Math.abs(q.box[0]-mx)<PW*.08)}
+  /* nad první cenou s čárkami bývá nadpis (jméno) – cena musí mít pod sebou/vedle sebe čárky, to se ověří níž */
+  log('INFO','v telefonu: ceny vlevo',prices.map(q=>q.box.map(v=>+v.toFixed(3))));
+  if(!prices.length)throw{code:'empty',msg:'Telefon na fotce nenašel ceny vlevo. Řádky označ prstem, nebo použij AI.'};
+  /* čárky: řetězí se zleva doprava – každá navazuje na řádek, se kterým se nejvíc svisle překrývá (zvládne i šikmé řádky) */
+  const colR=Math.max(...prices.map(q=>q.box[2]));const used=new Set(prices.flatMap(q=>q.items));
+  const T=C.filter(c=>!used.has(c)&&c.box[0]>Math.min(...prices.map(q=>q.box[0]))&&c.h>=mH*.35&&c.k>0&&c.w<=c.h*1.3&&c.cy>prices[0].box[1]-mH*.3).sort((a,b)=>a.box[0]-b.box[0]);
+  const rows=prices.map((q,k)=>({k,pr:q,cy:q.cy,T:[]}));const rows2=[];
+  const inPrice=c=>{const cx=(c.box[0]+c.box[2])/2;return prices.some(q=>cx<q.box[2]&&cx>q.box[0]-PW*.06&&c.cy>q.box[1]-mH*.3&&c.cy<q.box[3]+mH*.3)};
+  for(const c of T){if(inPrice(c))continue;let b=null,bd=1e9;
+    for(const r of [...rows,...rows2]){const last=r.T[r.T.length-1];const near=last?c.box[0]-last.box[2]<PW*.25:true;if(r.pr&&(c.box[0]+c.box[2])/2<r.pr.box[2])continue;
+      const gap=last?c.box[0]-last.box[2]:1;const sc=last?Math.max(mH,Math.min(last.h,c.h)):mH;const d=Math.abs(c.cy-r.cy)*(r.T.length?1:.8)*(gap<PW*.04?.8:1)/sc*mH;if(near&&d<bd){bd=d;b=r}}
+    if(b&&bd<mH*(b.T.length?.5:.6)){b.T.push(c);if(c.h<mH*1.7)b.cy=b.T.length===1?c.cy:b.cy*.5+c.cy*.5}
+    else if((c.h<mH*1.7||c.k<=3)&&c.cy>prices[0].cy)rows2.push({k:-1,cy:c.cy,T:[c]})}
+  const out=[];const pts=r=>r.T.flatMap(c=>c.pts||[]);const cnt=r=>r.T.reduce((s,c)=>s+(c.k||1),0);
+  const bb=(arr)=>[Math.min(...arr.map(b=>b[0])),Math.min(...arr.map(b=>b[1])),Math.max(...arr.map(b=>b[2])),Math.max(...arr.map(b=>b[3]))];
+  for(const r of rows){const id=r.k+1,pbox=r.pr.box;
+    if(!r.T.length){out.push({p:0,c:1,solo:1,box:pbox.slice(),pbox,spots:[],ph,ai:0,local:1,q:1,pq:1,palts:priceList(),lid:id,note:'Cena bez čárek = 1 ks. Vyber cenu.'});continue}
+    const c=cnt(r);const multi=r.T.some(t=>t.h>mH*1.7);
+    out.push({p:0,c,box:bb([pbox,...r.T.map(t=>t.box)]),pbox,spots:[],pts:pts(r),ph,ai:0,local:1,tc:c,q:1,pq:1,palts:priceList(),lid:id,note:'Vyber cenu (telefon ceny nečte).'+(multi?' Některé čárky přesahují do vedlejšího řádku – zkontroluj tečky.':'')})}
+  for(const r of rows2){if(cnt(r)<1)continue;const cy=r.T.reduce((s,c)=>s+c.cy,0)/r.T.length;const above=prices.filter(q=>q.cy<cy).pop();if(!above)continue;const k=prices.indexOf(above);
+    out.push({p:0,c:cnt(r),box:bb(r.T.map(t=>t.box)),pbox:null,spots:[],pts:pts(r),ph,ai:0,local:1,tc:cnt(r),q:0,pq:1,palts:priceList(),cof:k+1,cont:1,note:'Pokračování bez ceny → poslední cena před ním.'})}
+  out.sort((a,b)=>(a.box[1]-b.box[1])||(a.box[0]-b.box[0]));
+  log('INFO','v telefonu: celá účtenka',{radku:out.length,vysledek:out.map(x=>x.c)});return out}
 /* ---------- kontrola, že na papíře nezůstala žádná čárka mimo řádky (bez AI) ---------- */
 function findStrokes(img){
   const W0=img.naturalWidth,H0=img.naturalHeight;const s=Math.min(1,1000/Math.max(W0,H0));const w=Math.round(W0*s),h=Math.round(H0*s);
@@ -1088,7 +1135,7 @@ function findStrokes(img){
   for(let i=0;i<N;i++){const R=d[i*4],G=d[i*4+1],B=d[i*4+2];L[i]=.3*R+.59*G+.11*B;const mx=Math.max(R,G,B),mn=Math.min(R,G,B);S[i]=mx?(mx-mn)/mx:0;RB[i]=R-B}
   /* papír = světlý a málo barevný; vezme se největší souvislá plocha */
   const lv=[];for(let i=0;i<N;i+=7)if(S[i]<.22)lv.push(L[i]);lv.sort((a,b)=>a-b);const Lp=lv.length?lv[Math.floor(lv.length*.9)]:200;
-  const pm=new Uint8Array(N);for(let i=0;i<N;i++)pm[i]=S[i]<.26&&L[i]>Lp*.62?1:0;
+  const pm=new Uint8Array(N);for(let i=0;i<N;i++)pm[i]=S[i]<.29&&L[i]>Lp*.56?1:0;
   const lab=new Int32Array(N);let best=0,bestN=0,id=0;const st=[];
   for(let i=0;i<N;i++){if(!pm[i]||lab[i])continue;id++;let n=0;st.push(i);lab[i]=id;while(st.length){const q=st.pop();n++;const x=q%w,y=(q-x)/w;
     if(x>0&&pm[q-1]&&!lab[q-1]){lab[q-1]=id;st.push(q-1)}if(x<w-1&&pm[q+1]&&!lab[q+1]){lab[q+1]=id;st.push(q+1)}if(y>0&&pm[q-w]&&!lab[q-w]){lab[q-w]=id;st.push(q-w)}if(y<h-1&&pm[q+w]&&!lab[q+w]){lab[q+w]=id;st.push(q+w)}}
@@ -1117,7 +1164,16 @@ function findStrokes(img){
   const ph=py1-py0;
   const strokes=comps.filter(q=>{const ch=q.y1-q.y0+1,cw=q.x1-q.x0+1;return ch>=Math.max(8,ph*.025)&&cw<=ch*1.3&&q.n/ch<=Math.max(9,PW*.03)})
     .map(q=>({box:[q.x0/w,q.y0/h,(q.x1+1)/w,(q.y1+1)/h],n:q.n}));
-  return{strokes,paper:[0,py0/h,1,py1/h]}}
+  /* počet tahů v komponentě: vodorovné řezy ve 40/50/60 % výšky, medián; tečky na prostředním řezu */
+  comps.forEach((q,k)=>{const id=k+1;const R=f=>{const y=Math.round(q.y0+(q.y1-q.y0)*f);const r=[];let st=-1;for(let x=q.x0;x<=q.x1+1;x++){const on=x<=q.x1&&lb[y*w+x]===id;if(on&&st<0)st=x;if(!on&&st>=0){if(r.length&&st-r[r.length-1][1]<2)r[r.length-1][1]=x;else r.push([st,x]);st=-1}}return{y,r}};
+    const S3=[R(.4),R(.5),R(.6)];const ns=S3.map(o=>o.r.length).sort((a,b)=>a-b);q.k=ns[1];const m=S3.find(o=>o.r.length===q.k)||S3[1];q.pts=m.r.map(a=>[((a[0]+a[1])/2)/w,m.y/h]);
+    /* tvar: šířka tahu, nejdelší vodorovný kus nahoře (čára „T“/„5“/„7“) */
+    const rw=Math.max(1,...S3.flatMap(o=>o.r.map(a=>a[1]-a[0])).sort((a,b)=>a-b).slice(0,1));let top=0;const yT=q.y0+Math.max(1,Math.round((q.y1-q.y0)*.15));
+    for(let y=q.y0;y<=yT;y++){let cur=0;for(let x=q.x0;x<=q.x1;x++){if(lb[y*w+x]===id){cur++;if(cur>top)top=cur}else cur=0}}
+    q.bar=top/Math.max(rw,2);q.one=S3.every(o=>o.r.length===1)});
+  const all=comps.filter(q=>q.y1-q.y0+1>=Math.max(6,ph*.012)&&q.n>=8).map(q=>({box:[q.x0/w,q.y0/h,(q.x1+1)/w,(q.y1+1)/h],n:q.n,k:q.k,pts:q.pts,bar:q.bar,one:q.one}));
+  const ls=[];for(let y=py0;y<=py1;y++)if(xa[y]>=0)ls.push(xa[y]);ls.sort((a,b)=>a-b);const pl=ls.length?ls[Math.floor(ls.length/2)]/w:0;
+  return{strokes,all,paper:[pl,py0/h,pl+PW/w,py1/h],PW:PW/w,ar:w/h}}
 
 /* čárky na papíře, které nejsou v žádném řádku: na řádku ceny bez čárek → k té ceně; jinde → vlastní řádek s poslední cenou před nimi */
 async function addStrays(rows,fimg,ph){let F;try{F=findStrokes(fimg)}catch(e){log('VAROV','hledání čárek mimo řádky selhalo',errInfo(e));return rows}
@@ -1156,7 +1212,7 @@ async function addStrays(rows,fimg,ph){let F;try{F=findStrokes(fimg)}catch(e){lo
     const box=[g.box[0]-.005,g.box[1],g.box[2]+.005,g.box[3]];const t=await localCount(fimg,box,null);const c=t.c||g.n;
     out.push({p:P.p,c,lc:c,tc:t.c,q:t.c===g.n?0:1,alts:t.c===g.n?null:[...new Set([t.c,g.n])].filter(Boolean).sort((a,b)=>a-b),note:`Pokračování bez ceny → ${P.p} Kč (poslední cena před ním). Nalezeno kontrolou celého papíru.`,box,pbox:null,spots:[],pts:t.pts,local:1,ph,ai:0,pai:P.p,pq:0,palts:[],cont:1,stray:1})}
   out.sort((a,b)=>a.box&&b.box?(a.box[1]-b.box[1])||(a.box[0]-b.box[0]):0);return out}
-try{window.uctenkyStrays=addStrays;window.uctenkyVerify=(r,i)=>localVerify(r,i,()=>{});window.uctenkyFindStrokes=findStrokes}catch(e){}
+try{window.uctenkyAuto=autoRows;window.uctenkyStrays=addStrays;window.uctenkyVerify=(r,i)=>localVerify(r,i,()=>{});window.uctenkyFindStrokes=findStrokes}catch(e){}
 
 async function localCountRow(r,x){const p=(r.photos||[])[x.ph||0];if(!p||!x.box)throw{code:'empty',msg:'Řádek není označený na fotce'};const rec=await getOne('photos',p.id);const img=await imgFromBlob(rec.blob);return localCount(img,x.box,x.pbox)}
 /* ---------- kontrola úplnosti: čárky mimo nalezené rámečky ---------- */
@@ -1612,6 +1668,14 @@ async function importBackup(file){
   }catch(e){st.className='status err';st.textContent='Tohle není platná záloha účtenek.'}
 }
 
+
+/* celá fotka v telefonu bez AI → řádky; cenu vybere obsluha */
+async function autoLocal(r){const p=(r.photos||[])[curPhoto];if(!p)return;toast('Počítám v telefonu…');
+  try{const rec=await getOne('photos',p.id);const img=await imgFromBlob((await shrink(rec.blob,2000,.9)).blob);const rows=await autoRows(img,curPhoto);
+    snap([r]);r.rows=[...rowsOf(r).filter(x=>(x.ph||0)!==curPhoto||!x.box),...rows];save(r);render();
+    toast(`Telefon našel ${rows.length} ${plur(rows.length,'řádek','řádky','řádků')}, ${rows.reduce((a,x)=>a+x.c,0)} ks. U každého vyber cenu.`);
+    const f=rowsOf(r).findIndex(x=>x.q);if(f>=0)openZoom(f)}
+  catch(e){toast(errTxt(e)||'Spočítat se nepovedlo',true);log('CHYBA','v telefonu – celá účtenka',errInfo(e))}}
 /* ---------- rychlé focení ---------- */
 async function quickCapture(file){
   const r={id:uid(),name:person||'',date:today(),status:'open',note:'',photos:[],rows:[],createdAt:Date.now(),updatedAt:Date.now()};
@@ -1620,7 +1684,7 @@ async function quickCapture(file){
   const auto=hasAI()&&settings.readMode!=='local'&&settings.autoAI!==false;
   if(auto&&navigator.onLine)runAI(true);
   else if(auto){r.pendingAI=true;save(r);render();toast('Jsi offline – přečtu ji sama, až bude internet.')}
-  else{render();if(!auto)toast('Klepni dole na cenu a na fotce táhni prstem přes její čárky. AI je volitelná (tlačítko pod fotkou).');setTimeout(()=>{const e=$('rn');e&&e.focus()},60)}
+  else{render();if(!auto){autoLocal(r);return}setTimeout(()=>{const e=$('rn');e&&e.focus()},60)}
 }
 /* ---------- events ---------- */
 document.querySelector('nav.tabbar').addEventListener('click',e=>{const b=e.target.closest('[data-nav]');if(!b)return;view=b.dataset.nav;render();scrollTo(0,0)});
@@ -1677,6 +1741,7 @@ app.addEventListener('click',e=>{
   if(a==='delr'){ask('Smazat účtenku?',`Účtenka „${r.name||'Bez jména'}“ ${kc(totR(r)[1])} i její fotky se smažou natrvalo.`,'Ano, smazat',async()=>{receipts=receipts.filter(x=>x.id!==r.id);try{await tx('receipts','readwrite',s=>s.delete(r.id))}catch(e){}for(const p of r.photos||[])await delPhotoData(p.id);view='list';render();toast('Účtenka smazána')});return}
   if(a==='delphoto'){ask('Smazat fotku?','Fotka se smaže natrvalo. Řádky zůstanou, jen bez vyznačení na fotce.','Smazat',async()=>{const p=r.photos[curPhoto];r.photos=r.photos.filter((_,i)=>i!==curPhoto);r.rows=rowsOf(r).map(x=>{if((x.ph||0)===curPhoto)return{...x,box:null,spots:[]};if((x.ph||0)>curPhoto)return{...x,ph:x.ph-1};return x});if(p)await delPhotoData(p.id);curPhoto=0;save(r);render()});return}
   if(a==='reboot'){reboot();return}
+  if(a==='localall'&&!rowsOf(getR(curId)).some(x=>x.box&&(x.ph||0)===curPhoto)){autoLocal(getR(curId));return}
   if(a==='localall'){const r=getR(curId);const idx=rowsOf(r).map((x,i)=>i).filter(i=>{const x=rowsOf(r)[i];return x.box&&(x.ph||0)===curPhoto});toast(`Počítám ${idx.length} ${plur(idx.length,'řádek','řádky','řádků')} v telefonu…`);
     (async()=>{for(const i of idx)await doLocal(r,i,true);
       try{const p=(r.photos||[])[curPhoto];const rec=p&&await getOne('photos',p.id);if(rec){const img=await imgFromBlob((await shrink(rec.blob,2400,.9)).blob);const mine=rowsOf(r).filter(x=>x.box&&(x.ph||0)===curPhoto);
