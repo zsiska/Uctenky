@@ -396,7 +396,7 @@ dialog .dh button{min-height:48px}
     <img id="pprev" alt="Náhled dokladu" style="width:100%;border:1px solid var(--line);border-radius:10px;background:#fff">
     <p class="status" id="pst"></p>
   </div>
-  <div class="df" style="flex-direction:column;align-items:stretch"><button id="pqrb" style="min-height:52px;font-size:17px">📱 Zaplatit přes QR kód</button><button id="pok" class="pri" style="min-height:52px;font-size:17px">Potvrdit platbu</button><div class="actions"><button id="ppdf" style="flex:1">Odeslat PDF</button><button id="pimg" style="flex:1">Jako obrázek</button><button id="pmail" style="flex:1">E-mail (text)</button></div></div>
+  <div class="df" style="flex-direction:column;align-items:stretch"><button id="pcard" style="min-height:52px;font-size:17px" hidden>💳 Kartou</button><button id="pqrb" style="min-height:52px;font-size:17px">📱 Zaplatit přes QR kód</button><button id="pok" class="pri" style="min-height:52px;font-size:17px">Potvrdit platbu</button><div class="actions"><button id="ppdf" style="flex:1">Odeslat PDF</button><button id="pimg" style="flex:1">Jako obrázek</button><button id="pmail" style="flex:1">E-mail (text)</button></div></div>
 </div></dialog>
 
 <dialog id="qrd"><div class="dl">
@@ -408,6 +408,12 @@ dialog .dh button{min-height:48px}
     <p class="note2">Host naskenuje kód v bankovní aplikaci (QR platba). Až platbu potvrdí, klepni níže.</p>
   </div>
   <div class="df"><button id="qrpaid" class="pri" style="flex:1;min-height:56px;font-size:18px">Zaplaceno ✓</button></div>
+</div></dialog>
+
+<dialog id="cardq"><div class="dl">
+  <div class="dh"><b>Platba kartou</b></div>
+  <div class="db" style="text-align:center"><p style="font-size:18px">Proběhla platba kartou</p><div style="font-size:34px;font-weight:800" id="cardamt"></div><p class="note2">Ulož ji jen když aplikace poskytovatele ukázala, že platba prošla.</p></div>
+  <div class="df" style="flex-direction:column;align-items:stretch"><button id="cardyes" class="pri" style="min-height:56px;font-size:18px">Ano, zaplaceno ✓</button><button id="cardno" style="min-height:48px">Ne, neprošla</button></div>
 </div></dialog>
 
 <dialog id="done"><div class="dl">

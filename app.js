@@ -21,7 +21,7 @@ const fmtD=d=>{if(!d)return'';const [y,m,dd]=d.split('-');return `${+dd}. ${+m}.
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const num=v=>Math.max(0,parseInt(String(v).replace(/\D/g,''))||0);
 const plur=(n,a,b,c)=>n===1?a:n>=2&&n<=4?b:c;
-const APP_VER=63;
+const APP_VER=64;
 const DEF_PRICES=[55,35,40,30,28,25,20,18];
 
 /* ---------- IndexedDB ---------- */
@@ -333,6 +333,18 @@ function renderSettings(){
     <div class="actions"><button class="pri" data-a="savedebt">Uložit</button></div>
   </div></div>
   <div class="card"><div class="pad">
+    <b>Platba kartou (iPhone jako terminál)</b>
+    <p class="note2">Kartu přijme aplikace platebního poskytovatele (Tap to Pay). Appka ji otevře s částkou účtenky; po zaplacení se vrátíš a potvrdíš „Zaplaceno“.</p>
+    <label class="f" for="scp">Aplikace pro karty</label>
+    <select id="scp"><option value="">— nepoužívám —</option>${Object.entries(CARD_PROV).map(([k,v])=>`<option value="${k}"${settings.cardProv===k?' selected':''}>${v}</option>`).join('')}</select>
+    ${settings.cardProv==='sumup'?`<label class="f" for="sck">SumUp Affiliate Key</label><input id="sck" value="${esc(settings.cardKey||'')}" autocomplete="off" placeholder="z me.sumup.com → Pro vývojáře">
+      <p class="note2">Klíč vytvoříš v účtu SumUp v sekci pro vývojáře. Měna účtu SumUp musí být CZK.</p>`:''}
+    ${settings.cardProv==='viva'?`<label class="f" for="sca">Identifikátor aplikace (appId)</label><input id="sca" value="${esc(settings.cardAppId||'cz.uctenky.app')}">
+      <p class="note2">Aplikace viva.com Terminal musí být přihlášená a aktivovaná. Po platbě se do Účtenek vrať ručně.</p>`:''}
+    ${settings.cardProv==='custom'?`<label class="f" for="sct">Odkaz pro otevření aplikace</label><input id="sct" value="${esc(settings.cardTpl||'')}" placeholder="např. aplikace://pay?amount={castka}">
+      <p class="note2">Zástupné značky: {castka} (např. 275.00), {halere} (27500), {ref}, {popis}. Odkaz najdeš v dokumentaci poskytovatele.</p>`:''}
+    ${settings.cardProv?'<div class="actions" style="margin-top:8px"><button data-a="cardtest">Vyzkoušet otevření (1 Kč)</button></div>':''}
+    <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
     <b>QR platba</b>
     <p class="note2">Host zaplatí naskenováním QR kódu v bankovní aplikaci (český standard QR Platba). Zadej číslo účtu, kam mají peníze přijít.</p>
     <div class="grid2"><div><label class="f" for="sqa">Číslo účtu</label><input id="sqa" value="${esc(settings.qrAcc||'')}" placeholder="123456789/0800 nebo CZ65…" autocomplete="off"></div>
@@ -1183,6 +1195,7 @@ function openPay(r,pi,partial){
   fillPay(r,pi);if(partial){$('pamt').value='';setTimeout(()=>{$('pamt').focus()},80)}
   $('pquick').innerHTML=payIdx<0?[[ 'Celé '+kc(r.isGroup?r.due:dueR(r)),r.isGroup?r.due:dueR(r)],...[100,200,500,1000].filter(v=>v<(r.isGroup?r.due:dueR(r))).map(v=>[kc(v),v])].map(([l,v])=>`<button class="mini" data-amt="${v}">${l}</button>`).join(''):'';
   const fl=flagsR(r);if(fl){$('pst').className='status err';$('pst').textContent=`Pozor: ${fl} ${plur(fl,'řádek není zkontrolovaný','řádky nejsou zkontrolované','řádků není zkontrolovaných')}.`}
+  $('pcard').hidden=!settings.cardProv||payIdx>=0;$('pcard').textContent='💳 Kartou v aplikaci '+(CARD_PROV[settings.cardProv]||'');$('pqrb').hidden=payIdx>=0;
   $('pok').textContent=payIdx>=0?'Uložit změny':'Potvrdit platbu';$('ptitle').textContent=r.isGroup?'Platba dluhu – '+r.name:payIdx>=0?'Doklad o zaplacení':'Nová platba';$('pay').showModal();queuePrev();
 }
 function payData(){return{no:$('pno').value.trim()||payNo(),date:$('pdate').value||today(),method:$('pmeth').value,amount:num($('pamt').value),payer:$('pwho').value.trim(),by:$('pby').value.trim(),note:$('pnote').value.trim()}}
@@ -1278,6 +1291,25 @@ function commitPay(){
   if(d.no===payNo())settings.payNext=(settings.payNext||1)+1;
   saveSettings();
 }
+/* ---------- platba kartou přes aplikaci poskytovatele (Tap to Pay na iPhonu) ---------- */
+const CARD_PROV={sumup:'SumUp',viva:'viva.com Terminal',custom:'jiná aplikace'};
+function cardUrl(amount,ref,title){const p=settings.cardProv;const a=(+amount).toFixed(2),cents=Math.round(amount*100);const back=location.origin+location.pathname;
+  if(p==='sumup'){if(!settings.cardKey)return null;const q=new URLSearchParams({amount:a,currency:'CZK','affiliate-key':settings.cardKey,title:title||'Útrata','foreign-tx-id':ref});return 'sumupmerchant://pay/1.0?'+q.toString()}
+  if(p==='viva'){const q=new URLSearchParams({appId:settings.cardAppId||'cz.uctenky.app',action:'sale',amount:String(cents),clientTransactionId:ref,callback:back,show_receipt:'false',show_transaction_result:'true',merchantKey:'x'});return 'vivapayclient://pay/v1?'+q.toString()}
+  if(p==='custom'){const t=String(settings.cardTpl||'');if(!t)return null;return t.replace(/\{castka\}/g,a).replace(/\{halere\}/g,String(cents)).replace(/\{ref\}/g,encodeURIComponent(ref)).replace(/\{popis\}/g,encodeURIComponent(title||'Útrata'))}
+  return null}
+let cardPending=null;
+function startCard(){const amt=num($('pamt').value);if(!(amt>0)){toast('Zadej částku, kterou host platí',true);$('pamt').focus();return}
+  const ref=('U'+Date.now().toString(36)).toUpperCase();const url=cardUrl(amt,ref,('Útrata '+($('pwho').value||'')).trim());
+  if(!url){toast('Nejdřív nastav platbu kartou v Nastavení → Platba kartou',true);return}
+  cardPending={amt,ref,at:Date.now(),rid:curId};try{localStorage.setItem('uctenky-card',JSON.stringify(cardPending))}catch(e){}
+  $('pmeth').value='Kartou';log('INFO','platba kartou – otevírám aplikaci',{prov:settings.cardProv,castka:amt,ref});
+  location.href=url;
+  setTimeout(()=>{if(document.visibilityState==='visible'&&cardPending&&Date.now()-cardPending.at<2500){toast('Aplikace '+(CARD_PROV[settings.cardProv]||'')+' se neotevřela – je nainstalovaná?',true);log('VAROV','platba kartou – aplikace se neotevřela')}},2000)}
+function cardBack(){if(!cardPending)return;if(Date.now()-cardPending.at<1500)return;const c=cardPending;
+  if(!$('pay').open){const r=getR(c.rid);if(!r){cardPending=null;return}curId=c.rid;openPay(r);$('pamt').value=c.amt}
+  $('pmeth').value='Kartou';$('cardamt').textContent=kc(c.amt);$('cardq').showModal()}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')setTimeout(cardBack,300)});
 /* ---------- QR platba (český standard SPD) ---------- */
 function toIBAN(s){s=String(s||'').replace(/\s+/g,'').toUpperCase();if(!s)return null;
   if(/^CZ\d{22}$/.test(s))return ibanOk(s)?s:null;
@@ -1318,6 +1350,9 @@ $('pimg').onclick=async()=>{const st=$('pst');try{
 }catch(e){if(e&&e.name==='NoAmount')return;if(e&&e.name==='AbortError'){st.textContent='';return}st.className='status err';st.textContent='Obrázek se nepodařilo vytvořit.'}};
 $('pqrb').onclick=async()=>{const amt=num($('pamt').value);if(!(amt>0)){toast('Zadej částku, kterou host platí',true);$('pamt').focus();return}if(await showQR(amt,$('pno').value,'Utrata '+($('pwho').value||'')+' '+$('pno').value,$('pwho').value))$('pmeth').value='QR platba'};
 $('qrx').onclick=()=>$('qrd').close();
+$('pcard').onclick=startCard;
+$('cardyes').onclick=()=>{$('cardq').close();const c=cardPending;cardPending=null;try{localStorage.removeItem('uctenky-card')}catch(e){}$('pmeth').value='Kartou';if(c){$('pamt').value=c.amt;const n=$('pnote');if(n&&!n.value)n.value='Karta, ref. '+c.ref}log('INFO','platba kartou potvrzena',c);$('pok').click()};
+$('cardno').onclick=()=>{$('cardq').close();cardPending=null;try{localStorage.removeItem('uctenky-card')}catch(e){}toast('Platba kartou neuložena')};
 $('qrbox').onclick=()=>{const c=$('qrbox').querySelector('canvas');if(c)c.style.width=c.style.width.includes('94vw')?'min(78vw,360px)':'min(94vw,560px)'};
 $('qrpaid').onclick=()=>{$('qrd').close();$('pmeth').value='QR platba';$('pok').click()};
 $('pmail').onclick=()=>{try{commitPay()}catch(e){return}if(payR.isGroup){$('pay').close();openReminder(payR.name,true);return}if(claudeMcp){$('pay').close();openMail([payR],true);return}const d=payData();location.href=`mailto:${encodeURIComponent(settings.email||'').replace(/%40/g,'@')}?subject=${encodeURIComponent('Potvrzení o zaplacení č. '+d.no)}&body=${encodeURIComponent(payText()+'\n\n'+receiptText(payR)+'\n\n(PDF dokladu pošli přes „Odeslat PDF“.)')}`};
@@ -1474,6 +1509,8 @@ app.addEventListener('change',async e=>{
   if(t.id==='srm'){settings.readMode=t.value;saveSettings();toast(t.value==='exact'?'Důkladné čtení':t.value==='local'?'Počítání v telefonu bez AI':'Rychlé čtení');render();return}
   if(t.id==='sfree'){settings.freeMode=t.checked;saveSettings();toast(t.checked?'Pravidla pro bezplatný klíč zapnuta':'Pravidla vypnuta – dotazy jdou souběžně');render();return}
   if(t.id==='sfgap'){settings.freeGap=Math.min(30,Math.max(1,num(t.value)||6));saveSettings();toast('Odstup '+settings.freeGap+' s');return}
+  if(t.id==='scp'){settings.cardProv=t.value;saveSettings();render();return}
+  if(t.id==='sck'||t.id==='sca'||t.id==='sct'){settings.cardKey=$('sck')?$('sck').value.trim():settings.cardKey;settings.cardAppId=$('sca')?$('sca').value.trim():settings.cardAppId;settings.cardTpl=$('sct')?$('sct').value.trim():settings.cardTpl;saveSettings();toast('Uloženo');return}
   if(t.id==='sqa'||t.id==='sqn'){settings.qrAcc=$('sqa').value.trim();settings.qrName=$('sqn').value.trim();saveSettings();toast(settings.qrAcc&&!toIBAN(settings.qrAcc)?'Číslo účtu nevypadá správně':'QR platba uložena');render();return}
   if(t.id==='shw'){settings.hwNote=t.value;saveSettings();toast('Poznámka k písmu uložena');return}
   if(t.dataset.hwp){const s=hwSamples.find(s=>s.id===t.dataset.hwp);if(s){s.price=num(t.value);saveHw();toast('Vzor upraven')}return}
@@ -1520,6 +1557,7 @@ app.addEventListener('click',e=>{
   if(a==='showlog'){const v=$('logv');v.hidden=!v.hidden;v.textContent=logText();v.scrollTop=1e9;return}
   if(a==='clearlog'){LOG.length=0;try{localStorage.removeItem('uctenky-log')}catch(e){}log('INFO','log smazán');toast('Log smazán');return}
   if(a==='pay'){openPay(r);return}
+  if(a==='cardtest'){const u=cardUrl(1,'TEST'+Date.now().toString(36).toUpperCase(),'Test');if(!u){toast('Doplň údaje pro platbu kartou',true);return}log('INFO','test otevření karetní aplikace',{prov:settings.cardProv});location.href=u;return}
   if(a==='qrpay'){openPay(r);setTimeout(()=>$('pqrb').click(),120);return}
   if(a==='paypart'){openPay(r,null,true);return}
   if(a==='payedit'){openPay(r,+b.dataset.pi);return}
