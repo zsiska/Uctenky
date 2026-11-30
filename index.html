@@ -384,7 +384,7 @@ dialog .dh button{min-height:48px}
       <div><label class="f" for="pno">Číslo dokladu</label><input id="pno"></div>
       <div><label class="f" for="pdate">Datum zaplacení</label><input id="pdate" type="date"></div>
       <div><label class="f" for="pmeth">Způsob platby</label><select id="pmeth"><option>Hotově</option><option>Převodem na účet</option><option>Kartou</option><option>QR platba</option></select></div>
-      <div><label class="f" for="pamt">Zaplacená částka (Kč)</label><input id="pamt" inputmode="numeric" style="font-size:20px;font-weight:700"><div class="chips" id="pquick" style="margin-top:6px;flex-wrap:wrap"></div></div>
+      <div><label class="f" for="pamt">Zaplacená částka (Kč)</label><input id="pamt" inputmode="numeric" style="font-size:20px;font-weight:700"><div id="pqrin" hidden style="text-align:center;margin-top:8px;cursor:pointer"></div><div class="chips" id="pquick" style="margin-top:6px;flex-wrap:wrap"></div></div>
       <div><label class="f" for="pwho">Zaplatil(a)</label><input id="pwho"></div>
       <div><label class="f" for="pby">Platbu přijal(a)</label><input id="pby" placeholder="Jméno"></div>
       <div style="grid-column:1/-1"><label class="f" for="pnote">Poznámka na dokladu</label><input id="pnote" placeholder="Např. útrata 23. 11. 2026"></div>
@@ -412,7 +412,7 @@ dialog .dh button{min-height:48px}
 
 <dialog id="cardq"><div class="dl">
   <div class="dh"><b>Platba kartou</b></div>
-  <div class="db" style="text-align:center"><p style="font-size:18px">Proběhla platba kartou</p><div style="font-size:34px;font-weight:800" id="cardamt"></div><p class="note2">Ulož ji jen když aplikace poskytovatele ukázala, že platba prošla.</p></div>
+  <div class="db" style="text-align:center"><p style="font-size:18px">Proběhla platba kartou</p><div style="font-size:34px;font-weight:800" id="cardamt"></div><p class="note2" id="cardhint">Ulož ji jen když aplikace poskytovatele ukázala, že platba prošla.</p></div>
   <div class="df" style="flex-direction:column;align-items:stretch"><button id="cardyes" class="pri" style="min-height:56px;font-size:18px">Ano, zaplaceno ✓</button><button id="cardno" style="min-height:48px">Ne, neprošla</button></div>
 </div></dialog>
 
