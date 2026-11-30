@@ -21,7 +21,7 @@ const fmtD=d=>{if(!d)return'';const [y,m,dd]=d.split('-');return `${+dd}. ${+m}.
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const num=v=>Math.max(0,parseInt(String(v).replace(/\D/g,''))||0);
 const plur=(n,a,b,c)=>n===1?a:n>=2&&n<=4?b:c;
-const APP_VER=72;
+const APP_VER=73;
 const DEF_PRICES=[55,35,40,30,28,25,20,18];
 
 /* ---------- IndexedDB ---------- */
@@ -234,7 +234,7 @@ function renderDetail(){
     ${photos.length?'':'<p class="note2 pad" style="padding-top:0">Tip pro přesné čtení: fotit kolmo shora, při dobrém světle a bez stínu, účtenku narovnat a nechat vyplnit celý snímek. Dlouhou účtenku vyfoť po částech.</p>'}
     ${photos.length?`<div class="pad" style="padding-top:0">
       <details open><summary style="min-height:44px;display:flex;align-items:center;font-weight:600">Fotka s řádky (klepni na rámeček)</summary>${svgPhoto(r,curPhoto,null,'all',-1)}</details>
-      <div class="actions" style="margin-top:8px">${rowsOf(r).some(x=>x.box&&(x.ph||0)===curPhoto)?`<button data-a="localall"${settings.readMode==='local'?' class="pri"':''}>📱 Spočítat v telefonu (bez AI)</button>`:''}${settings.readMode==='local'?'':hasAI()?`<button class="pri" data-a="ai" ${navigator.onLine?'':'disabled'}>${r.pendingAI?'Čeká na internet – přečíst teď':'Přečíst čárky z fotky (AI)'}</button>`:`<button class="ghost" data-nav-go="settings">Zapnout čtení čárek přes AI</button>`}<button class="mini ghost" data-a="delphoto" style="margin-left:auto;color:var(--red)">Smazat fotku</button></div>
+      <div class="actions" style="margin-top:8px">${rowsOf(r).some(x=>x.box&&(x.ph||0)===curPhoto)?`<button data-a="localall"${settings.readMode==='local'?' class="pri"':''}>📱 Spočítat v telefonu (bez AI)</button>`:''}${hasAI()?`<button class="${settings.readMode==='local'||settings.autoAI===false?'ghost':'pri'}" data-a="ai" ${navigator.onLine?'':'disabled'}>${r.pendingAI?'Čeká na internet – přečíst teď':'Přečíst čárky z fotky (AI)'}</button>`:`<button class="ghost" data-nav-go="settings">Zapnout čtení čárek přes AI</button>`}<button class="mini ghost" data-a="delphoto" style="margin-left:auto;color:var(--red)">Smazat fotku</button></div>
       ${settings.readMode==='local'?'<p class="note2">Bez AI: dole klepni na cenu, na fotce táhni prstem přes její čárky (bez ceny) – appka je spočítá a pod každou dá tečku.</p>':''}${hasAI()&&!navigator.onLine?'<p class="note2">Čtení přes AI potřebuje internet. Počítat ručně jde i offline.</p>':''}
     </div>`:''}
   </div>
@@ -402,6 +402,7 @@ function renderSettings(){
     <label class="f" for="srm">Způsob čtení</label>
     <select id="srm"><option value="fast"${!settings.readMode||settings.readMode==='fast'?' selected':''}>Rychlé – 2 dotazy (najít + spočítat ve výřezech), doporučeno</option><option value="exact"${settings.readMode==='exact'?' selected':''}>Důkladné – přepočet a kontrola úplnosti, 3–5 dotazů, pomalé</option><option value="local"${settings.readMode==='local'?' selected':''}>Bez AI – v telefonu: řádek označíš prstem, čárky spočítá telefon (offline, bez limitu)</option></select>
     <p class="note2" style="margin:2px 0 8px">U rychlého čtení appka nejasná místa jen označí žlutě a projdeš je při kontrole.</p>
+    <label class="chk" style="display:flex;gap:8px;align-items:center;margin:0 0 8px"><input type="checkbox" id="sautoai"${settings.autoAI!==false&&settings.readMode!=='local'?' checked':''}${settings.readMode==='local'?' disabled':''}> Po vyfocení / výběru z galerie číst hned přes AI</label>
     <label class="chk" style="margin-top:10px"><input type="checkbox" id="sfree" ${freeOn()?'checked':''}> <b>Bezplatný klíč – pravidla proti chybám</b></label>
     <p class="note2" style="margin:2px 0 8px">Dotazy na Google jdou po jednom s odstupem <input id="sfgap" inputmode="numeric" value="${esc(settings.freeGap||6)}" style="width:3em"> s, aby nenarazily na minutový limit. Appka nepřepíná na méně přesné „lite“ modely – když dojde limit, raději to řekne. Jedna fotka = asi 4–6 dotazů.${settings.useDay===new Date().toISOString().slice(0,10)?` Dnes odesláno <b>${settings.useN||0}</b> ${plur(settings.useN||0,'dotaz','dotazy','dotazů')}.`:''}</p>
     <label class="f" for="sm">Model (nech prázdné = automaticky)</label><input id="sm" value="${esc(settings.aiModel||'')}" placeholder="${DEF_MODELS[0]}">
@@ -1616,9 +1617,10 @@ async function quickCapture(file){
   const r={id:uid(),name:person||'',date:today(),status:'open',note:'',photos:[],rows:[],createdAt:Date.now(),updatedAt:Date.now()};
   receipts.push(r);curId=r.id;curPhoto=0;view='detail';
   await addPhotos([file]);scrollTo(0,0);
-  if(hasAI()&&navigator.onLine)runAI(true);
-  else if(hasAI()){r.pendingAI=true;save(r);render();toast('Jsi offline – přečtu ji sama, až bude internet.')}
-  else{render();setTimeout(()=>{const e=$('rn');e&&e.focus()},60)}
+  const auto=hasAI()&&settings.readMode!=='local'&&settings.autoAI!==false;
+  if(auto&&navigator.onLine)runAI(true);
+  else if(auto){r.pendingAI=true;save(r);render();toast('Jsi offline – přečtu ji sama, až bude internet.')}
+  else{render();if(!auto)toast('Klepni dole na cenu a na fotce táhni prstem přes její čárky. AI je volitelná (tlačítko pod fotkou).');setTimeout(()=>{const e=$('rn');e&&e.focus()},60)}
 }
 /* ---------- events ---------- */
 document.querySelector('nav.tabbar').addEventListener('click',e=>{const b=e.target.closest('[data-nav]');if(!b)return;view=b.dataset.nav;render();scrollTo(0,0)});
@@ -1632,6 +1634,7 @@ app.addEventListener('change',async e=>{
   if(t.id==='sprov'){settings.provider=t.value;saveSettings();render();return}
   if(t.id==='soprs'){if(t.value)$('sourl').value=t.value;return}
   if(t.id==='sk2'){settings.aiKeys2=t.value.trim();settings.keyIdx=0;saveSettings();toast('Záložní klíče uloženy ('+(allKeys().length-1)+')');render();return}
+  if(t.id==='sautoai'){settings.autoAI=t.checked;saveSettings();toast(t.checked?'AI čte hned po vyfocení':'Po vyfocení počítáš ručně, AI jen na tlačítko');render();return}
   if(t.id==='srm'){settings.readMode=t.value;saveSettings();toast(t.value==='exact'?'Důkladné čtení':t.value==='local'?'Počítání v telefonu bez AI':'Rychlé čtení');render();return}
   if(t.id==='sfree'){settings.freeMode=t.checked;saveSettings();toast(t.checked?'Pravidla pro bezplatný klíč zapnuta':'Pravidla vypnuta – dotazy jdou souběžně');render();return}
   if(t.id==='sfgap'){settings.freeGap=Math.min(30,Math.max(1,num(t.value)||6));saveSettings();toast('Odstup '+settings.freeGap+' s');return}
