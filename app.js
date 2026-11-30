@@ -21,7 +21,7 @@ const fmtD=d=>{if(!d)return'';const [y,m,dd]=d.split('-');return `${+dd}. ${+m}.
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const num=v=>Math.max(0,parseInt(String(v).replace(/\D/g,''))||0);
 const plur=(n,a,b,c)=>n===1?a:n>=2&&n<=4?b:c;
-const APP_VER=71;
+const APP_VER=72;
 const DEF_PRICES=[55,35,40,30,28,25,20,18];
 
 /* ---------- IndexedDB ---------- */
@@ -560,7 +560,7 @@ async function doLocal(r,i,quiet){const x=rowsOf(r)[i];if(!x||!x.box){toast('Nej
   try{const res=await localCountRow(r,x);const prev=+x.c||0;snap([r]);x.pts=res.pts;x.ga=null;x.gb=null;x.bad=[];
     if(prev&&prev!==res.c&&x.ai){x.q=1;x.alts=[...new Set([prev,res.c])].sort((a,b)=>a-b);x.note=`AI: ${prev}, telefon: ${res.c}. Zkontroluj tečky.`}
     else{x.q=res.unsure?1:0;x.alts=null;x.note=res.unsure?'Spočítáno v telefonu – nejisté (víc řádků nebo slité čárky), zkontroluj tečky.':'Spočítáno v telefonu – zkontroluj tečky.'}
-    x.c=res.c;x.local=1;save(r);if(!quiet&&zMode==='tap'&&i===zCur){const p0=(r.photos||[])[x.ph||0]||{};const H0=(p0.h&&p0.w)?p0.h/p0.w:1.4;tapMarks=res.pts.map(p=>[p[0],(x.box?(x.box[1]+x.box[3])/2:p[1])*H0,1])}
+    x.c=res.c;x.local=1;dropPriceDots([x]);save(r);if(!quiet&&zMode==='tap'&&i===zCur){const p0=(r.photos||[])[x.ph||0]||{};const H0=(p0.h&&p0.w)?p0.h/p0.w:1.4;tapMarks=res.pts.map(p=>[p[0],(x.box?(x.box[1]+x.box[3])/2:p[1])*H0,1])}
     if(!quiet){renderZoom();offerUndo(`V telefonu: ${res.c} čárek`)}}
   catch(e){toast(errTxt(e)||'Spočítat se nepovedlo',true);log('CHYBA','v telefonu',errInfo(e))}}
 $('zloc').onclick=()=>{doLocal(getR(curId),zCur)};
@@ -941,6 +941,7 @@ async function readPhoto(pid,ph,status,signal){
     catch(e){if(e&&e.name==='AbortError')throw e;log('VAROV','přepočet výřezů selhal – beru počty z celé fotky',errInfo(e));rows.forEach(x=>{x.q=1;x.note='Počet jen z celé fotky – zkontroluj.'})}
     await localVerify(rows,fimg,status);
     try{status('Kontroluji celý papír…',2);const r2=await addStrays(rows,fimg,ph);rows.length=0;rows.push(...r2)}catch(e){log('VAROV','kontrola papíru selhala',errInfo(e))}
+    dropPriceDots(rows);
     log('INFO','čtení: AI × telefon',rows.map(x=>[x.p,x.lc,x.c,x.tc,x.q?'?':'ok']));
     rows.forEach(x=>{if(x.q&&!x.note)x.note='AI si tu není jistá – zkontroluj počet.'});
     fixPrices(rows);rows.sort((a,b)=>(a.box[1]-b.box[1])||(a.box[0]-b.box[0]));status('Hotovo',3);
@@ -960,7 +961,7 @@ async function readPhoto(pid,ph,status,signal){
   kept.sort((a,b)=>a.box&&b.box?(a.box[1]-b.box[1])||(a.box[0]-b.box[0]):0);
   try{await localVerify(kept,fimg,status)}catch(e){log('VAROV','kontrola v telefonu selhala',errInfo(e))}
   try{status('Kontroluji celý papír…',2);kept=await addStrays(kept,fimg,ph);log('INFO','čtení: AI × telefon',kept.map(x=>[x.p,x.lc,x.c,x.tc,x.q?'?':'ok']))}catch(e){log('VAROV','kontrola papíru selhala',errInfo(e))}
-  status('Hotovo',3);
+  dropPriceDots(kept);status('Hotovo',3);
   if(!kept.length)throw{code:'empty',msg:'Na fotce jsem nenašel žádné čárky'};
   fixPrices(kept);log('INFO','čtení: výsledek',kept.map(x=>[x.p,x.c,x.q?'?':'ok']));return kept;
 }
@@ -1071,6 +1072,13 @@ async function localCount(img,box,pbox){
   log('INFO','v telefonu',{doplneno:added,tahy_radku:nm,vyrazeno_z_vedlejsich:nx,pasy:B.length,rezy:dbg,vysledek:total});
   return{c:total,pts,unsure:unsure||B.length>1,tStems}}
 try{window.uctenkyLocalCount=localCount}catch(e){}
+
+/* tečky (čárky), které leží hluboko v rámečku ceny, jsou číslice ceny, ne čárky → vyřadit a odečíst */
+function dropPriceDots(rows){for(const x of rows){if(x.solo||!x.pbox||!x.pts||!x.pts.length)continue;const b=x.pbox,pw=b[2]-b[0],ph=b[3]-b[1];
+  const isD=p=>p[0]>=b[0]-.01&&p[0]<b[2]-pw*.15&&p[1]>=b[1]-ph*.5&&p[1]<=b[3]+ph*.8;const k=x.pts.filter(isD).length;if(!k)continue;
+  const n0=x.pts.length;x.pts=x.pts.filter(p=>!isD(p));log('INFO','čtení: tečky na číslicích ceny vyřazeny',{cena:x.p,k,pred:x.c});
+  if(x.c===n0){x.c=Math.max(1,x.c-k);x.note=(x.note?x.note+' · ':'')+`Číslice ceny nejsou čárky (−${k}) → ${x.c} ks.`}
+  else{x.q=1;x.alts=[...new Set([...(x.alts||[]),x.c,Math.max(1,x.c-k)])].sort((m,n)=>m-n);x.note=(x.note?x.note+' · ':'')+`Možná započítané číslice ceny – zkontroluj.`}}}
 /* ---------- kontrola, že na papíře nezůstala žádná čárka mimo řádky (bez AI) ---------- */
 function findStrokes(img){
   const W0=img.naturalWidth,H0=img.naturalHeight;const s=Math.min(1,1000/Math.max(W0,H0));const w=Math.round(W0*s),h=Math.round(H0*s);
