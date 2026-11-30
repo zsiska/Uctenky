@@ -21,7 +21,7 @@ const fmtD=d=>{if(!d)return'';const [y,m,dd]=d.split('-');return `${+dd}. ${+m}.
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const num=v=>Math.max(0,parseInt(String(v).replace(/\D/g,''))||0);
 const plur=(n,a,b,c)=>n===1?a:n>=2&&n<=4?b:c;
-const APP_VER=66;
+const APP_VER=67;
 const DEF_PRICES=[55,35,40,30,28,25,20,18];
 
 /* ---------- IndexedDB ---------- */
@@ -943,6 +943,15 @@ async function readPhoto(pid,ph,status,signal){
         if(a.c===x.lc){x.c=a.c;if(a.q){x.q=1;x.note=(x.note?x.note+' · ':'')+(a.n||'AI si tu není jistá')}}
         else{x.c=a.c;x.q=1;x.alts=[...new Set([a.c,x.lc])].sort((m,n)=>m-n);x.note=`Celá fotka: ${x.lc}, zvětšený výřez: ${a.c}. Přepočítej (Ťukat čárky).`+(x.note?' · '+x.note:'')}})}
     catch(e){if(e&&e.name==='AbortError')throw e;log('VAROV','přepočet výřezů selhal – beru počty z celé fotky',errInfo(e));rows.forEach(x=>{x.q=1;x.note='Počet jen z celé fotky – zkontroluj.'})}
+    /* třetí, nezávislý názor: počítání přímo v telefonu (zdarma, hned). Shodne-li se s jedním z počtů AI, platí; tečky jsou pak přesně na čárkách */
+    status('Kontroluji počty v telefonu…',2);
+    for(const x of rows){if(!x.box)continue;try{const t=await localCount(fimg,x.box,x.pbox);const ai=[x.c,x.lc].filter(v=>v!=null);
+      x.tc=t.c;
+      if(t.c>0&&ai.includes(t.c)){if(x.c!==t.c){x.note=`AI: ${x.c} a ${x.lc}, telefon: ${t.c} → beru ${t.c}.`}x.c=t.c;x.pts=t.pts;x.local=1;
+        const all=new Set([...ai,t.c]);if(all.size===1&&!x.pq){x.q=0;x.alts=null}else if(!x.pq&&!t.unsure){x.q=0;x.alts=null}}
+      else if(t.c>0){x.q=1;x.alts=[...new Set([...ai,t.c])].sort((m,n)=>m-n);x.note=`AI: ${[...new Set(ai)].join(' / ')}, telefon: ${t.c}. Zkontroluj tečky nebo Ťukat čárky.`;if(!x.pts||!x.pts.length){x.pts=t.pts;x.local=1}}}
+      catch(e){log('VAROV','počítání v telefonu selhalo',errInfo(e))}}
+    log('INFO','čtení: AI × telefon',rows.map(x=>[x.p,x.lc,x.c,x.tc,x.q?'?':'ok']));
     rows.forEach(x=>{if(x.q&&!x.note)x.note='AI si tu není jistá – zkontroluj počet.'});
     fixPrices(rows);rows.sort((a,b)=>(a.box[1]-b.box[1])||(a.box[0]-b.box[0]));status('Hotovo',3);
     log('INFO','čtení: rychlý výsledek',rows.map(x=>[x.p,x.c,x.q?'?':'ok']));return rows}
