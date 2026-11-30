@@ -21,7 +21,7 @@ const fmtD=d=>{if(!d)return'';const [y,m,dd]=d.split('-');return `${+dd}. ${+m}.
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const num=v=>Math.max(0,parseInt(String(v).replace(/\D/g,''))||0);
 const plur=(n,a,b,c)=>n===1?a:n>=2&&n<=4?b:c;
-const APP_VER=68;
+const APP_VER=69;
 const DEF_PRICES=[55,35,40,30,28,25,20,18];
 
 /* ---------- IndexedDB ---------- */
@@ -826,7 +826,7 @@ function merge(rows,A,B){rows.forEach((x,i)=>{if(x.solo)return;const a=A[i],b=B[
 const SCENE_PROMPT=()=>`Fotka ručně psané hospodské účtenky (útrata jednoho člověka). Na papíře jsou napsané CENY (čísla v Kč) a ČÁRKY (počet kusů).
 Najdi zvlášť:
 1) "prices" – VŠECHNA napsaná čísla/ceny na papíře, kdekoli (vlevo od čárek, nad nimi i POD nimi). U každé: "value" a "box_2d".
-   Písmo: číslice 5 se píše jako „T“/„τ“ (svislá + vodorovná nahoře; „55“ = „TT“ se společnou vodorovnou čarou, často s pomlčkou za ní). Číslo může mít ocásek nebo podtržení („40“ může vypadat jako „407“ nebo „40/“) – je to pořád jen cena 40.
+   Písmo: číslice 5 se píše jako „T“/„τ“ (svislá + vodorovná nahoře; „55“ = „TT“ se společnou vodorovnou čarou, často s pomlčkou za ní). Číslo může mít ocásek nebo podtržení („40“ může vypadat jako „407“ nebo „40/“) – je to pořád jen cena 40, NE čárky. Cena bez čárek za ní = 1 kus.
    CENÍK této hospody: ${priceList().join(', ')} Kč. Cena mimo ceník je podezřelá – pak "uncertain": true a "alts" s 1–3 cenami z ceníku, které tak mohou vypadat.
 2) "groups" – skupiny ČÁREK (svislé nebo šikmé tahy = kusy). Skupina = čárky blízko sebe. Velká mezera nebo jiný řádek = nová skupina. U každé: "count" (každá čárka 1, čtyři přeškrtnuté pátou = 5) a "box_2d" (jen čárky, BEZ číslic ceny).
    Číslice ceny NIKDY nejsou čárky. Pomlčka za cenou není čárka.
@@ -863,18 +863,14 @@ function assignGroups(prices,groups,ph){const P=prices.filter(p=>p.box&&p.v>0).m
     else{const same=C.filter(p=>dy(p)<=best+sp*.3);pr=same.sort((a,b)=>b.cx-a.cx)[0];
       const second=C.filter(p=>p!==pr&&Math.abs(dy(p)-dy(pr))<sp*.15&&Math.abs(p.cx-pr.cx)<.05)[0];if(second){q=1;note=`Čárky jsou mezi cenami ${pr.v} a ${second.v} – zkontroluj.`}}
     A.push({g,pr,note,q,cont})}
-  /* cena, za kterou nic není (napsaná až pod čárkami) → převezme pokračování těsně nad ní */
-  const lowest=Math.max(...P.map(p=>p.cy));
-  P.filter(p=>!A.some(a=>a.pr===p)).forEach(p=>{if(p.cy<lowest-.005){log('INFO','čtení: cena bez čárek = 1 ks',p.v);A.push({g:{c:1,box:p.box.slice(),note:''},pr:p,note:'Cena bez čárek = 1 ks.',q:0,cont:false,solo:1});return} /* jen poslední cena dole na papíře */
-    const cand=A.filter(a=>a.cont&&a.g.box[3]<=p.box[1]+sp*.3&&p.box[1]-a.g.box[3]<sp*1.5&&a.g.box[0]<p.box[2]+.15).sort((a,b)=>b.g.box[3]-a.g.box[3])[0];
-    if(cand){const old=cand.pr.v;cand.pr=p;cand.cont=false;cand.q=1;cand.note=`Cena ${p.v} je napsaná pod čárkami – přiřazeno k ${p.v} (podle pořadí čtení by patřily k ${old}). Zkontroluj.`;cand.alt=old}
-    else{log('INFO','čtení: cena bez čárek = 1 ks',p.v);A.push({g:{c:1,box:p.box.slice(),note:''},pr:p,note:'Cena bez čárek = 1 ks.',q:0,cont:false,solo:1})}});
+  /* cena bez vlastních čárek = 1 kus (čárky pod ní bez ceny patří k ceně před nimi) */
+  P.filter(p=>!A.some(a=>a.pr===p)).forEach(p=>{log('INFO','čtení: cena bez čárek = 1 ks',p.v);A.push({g:{c:1,box:p.box.slice(),note:''},pr:p,note:'Cena bez čárek = 1 ks.',q:0,cont:false,solo:1})});
   const byPrice=new Map(),out=[];
-  for(const a of A){const g=a.g,pr=a.pr;
-    if(byPrice.has(pr.k)){const r=byPrice.get(pr.k);r.c+=g.c;r.lc+=g.c;r.box=[Math.min(r.box[0],g.box[0]),Math.min(r.box[1],g.box[1]),Math.max(r.box[2],g.box[2]),Math.max(r.box[3],g.box[3])];r.q=r.q||a.q;if(a.note)r.note=(r.note?r.note+' · ':'')+a.note;continue}
+  let ci=0;for(const a of A){const g=a.g,pr=a.pr;const key=a.cont?'c'+(ci++):pr.k; /* pokračování na dalším řádku = vlastní řádek se stejnou cenou */
+    if(byPrice.has(key)){const r=byPrice.get(key);r.c+=g.c;r.lc+=g.c;r.box=[Math.min(r.box[0],g.box[0]),Math.min(r.box[1],g.box[1]),Math.max(r.box[2],g.box[2]),Math.max(r.box[3],g.box[3])];r.q=r.q||a.q;if(a.note)r.note=(r.note?r.note+' · ':'')+a.note;continue}
     const r={solo:a.solo||0,p:pr.v,c:g.c,q:a.q||pr.q?1:0,note:[a.note,g.note].filter(Boolean).join(' · '),box:g.box.slice(),pbox:pr.box,spots:[],ph,ai:1,pai:pr.v,pq:pr.q?1:0,palts:[...(a.alt?[a.alt]:[]),...(pr.alts||[])],nopr:1,lc:g.c};
-    byPrice.set(pr.k,r);out.push(r)}
-  return out.sort((a,b)=>(a.pbox[1]-b.pbox[1])||(a.pbox[0]-b.pbox[0]))}
+    byPrice.set(key,r);out.push(r)}
+  return out.sort((a,b)=>(a.box[1]-b.box[1])||(a.box[0]-b.box[0]))}
 async function sceneRead(blob,ph,signal){const parts=[{text:SCENE_PROMPT()},{inline_data:{mime_type:'image/jpeg',data:await b64(blob)}},...hwParts()];
   const raw=await aiCall(parts,signal,true);log('INFO','čtení: odpověď AI (ceny+čárky)',String(raw).slice(0,2000));const d=parseJSON(raw)||{};
   const L=priceList();
@@ -958,6 +954,8 @@ async function readPhoto(pid,ph,status,signal){
   try{status('Kontroluji, jestli nic nechybí…',2);const add=await coverRows(fimg,kept,ph,signal);
     if(add.length){log('INFO','úplnost: doplněno',add.map(x=>[x.p,x.c]));const cnt=await countRows(add,fimg,signal,status);cnt.forEach(x=>{if(!x.q){x.q=1;x.note=x.note+' – zkontroluj.'}});kept=[...kept,...cnt]}}
   catch(e){if(e&&e.name==='AbortError')throw e;log('VAROV','kontrola úplnosti selhala',errInfo(e))}
+  kept.forEach(x=>{if(!x.box||!x.pbox)return;const ix=Math.max(0,Math.min(x.box[2],x.pbox[2])-Math.max(x.box[0],x.pbox[0])),iy=Math.max(0,Math.min(x.box[3],x.pbox[3])-Math.max(x.box[1],x.pbox[1]));const ar=(x.box[2]-x.box[0])*(x.box[3]-x.box[1])||1;
+    if(ix*iy/ar>.6){x.solo=1;x.c=1;x.q=0;x.alts=null;x.pts=null;x.note='Cena bez čárek = 1 ks.';log('INFO','čtení: řádek je jen cena → 1 ks',x.p)}});
   kept.sort((a,b)=>a.box&&b.box?(a.box[1]-b.box[1])||(a.box[0]-b.box[0]):0);
   try{await localVerify(kept,fimg,status);log('INFO','čtení: AI × telefon',kept.map(x=>[x.p,x.lc,x.c,x.tc,x.q?'?':'ok']))}catch(e){}
   status('Hotovo',3);
