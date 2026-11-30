@@ -21,7 +21,7 @@ const fmtD=d=>{if(!d)return'';const [y,m,dd]=d.split('-');return `${+dd}. ${+m}.
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const num=v=>Math.max(0,parseInt(String(v).replace(/\D/g,''))||0);
 const plur=(n,a,b,c)=>n===1?a:n>=2&&n<=4?b:c;
-const APP_VER=67;
+const APP_VER=68;
 const DEF_PRICES=[55,35,40,30,28,25,20,18];
 
 /* ---------- IndexedDB ---------- */
@@ -815,7 +815,7 @@ async function countPass(rows,crops,order,signal){
     out[i]={c:cnt,q,n,g,bad,op,pts}});
   return out;
 }
-function merge(rows,A,B){rows.forEach((x,i)=>{const a=A[i],b=B[i];const c0=x.c;x.lc=c0;x.pts=(a&&a.pts)||(b&&b.pts)||null;x.ga=a&&a.g&&a.g.length?a.g:null;x.gb=b&&b.g&&b.g.length?b.g:null;x.multi=[...new Set([...((a&&a.op)||[]),...((b&&b.op)||[])])].filter(v=>v!==+x.p);x.bad=[...((a&&a.bad)||[]),...((b&&b.bad)||[])].filter((z,k,arr)=>arr.findIndex(w=>Math.abs(w[0]-z[0])<.02)===k).slice(0,4);if(!x.ga&&x.gb){x.ga=x.gb;x.gb=null}
+function merge(rows,A,B){rows.forEach((x,i)=>{if(x.solo)return;const a=A[i],b=B[i];const c0=x.c;x.lc=c0;x.pts=(a&&a.pts)||(b&&b.pts)||null;x.ga=a&&a.g&&a.g.length?a.g:null;x.gb=b&&b.g&&b.g.length?b.g:null;x.multi=[...new Set([...((a&&a.op)||[]),...((b&&b.op)||[])])].filter(v=>v!==+x.p);x.bad=[...((a&&a.bad)||[]),...((b&&b.bad)||[])].filter((z,k,arr)=>arr.findIndex(w=>Math.abs(w[0]-z[0])<.02)===k).slice(0,4);if(!x.ga&&x.gb){x.ga=x.gb;x.gb=null}
   if(a&&b){if(a.c===b.c){x.c=a.c;if(a.q||b.q){x.q=1;x.note=(a.n||b.n||x.note)}else if(x.q&&a.c===c0)x.q=1;else x.q=0;if(c0!==a.c&&x.q){x.alts=[...new Set([c0,a.c])].sort((m,n)=>m-n);x.note=(x.note?x.note+' · ':'')+`1. odhad ${c0}, přepočet ${a.c}`}}
     else{x.c=Math.max(a.c,b.c);x.q=1;x.alts=[...new Set([a.c,b.c,c0])].sort((m,n)=>m-n);x.note=`AI napočítala jednou ${a.c}, podruhé ${b.c}. Vyber nebo přepočítej.`+(a.n?' '+a.n:'')}}
   else if(a||b){const v=a||b;x.c=v.c;x.q=1;x.note='Přepočet jen jednou: '+v.c+(v.n?' – '+v.n:'')}
@@ -865,14 +865,14 @@ function assignGroups(prices,groups,ph){const P=prices.filter(p=>p.box&&p.v>0).m
     A.push({g,pr,note,q,cont})}
   /* cena, za kterou nic není (napsaná až pod čárkami) → převezme pokračování těsně nad ní */
   const lowest=Math.max(...P.map(p=>p.cy));
-  P.filter(p=>!A.some(a=>a.pr===p)).forEach(p=>{if(p.cy<lowest-.005){log('INFO','čtení: cena bez čárek (uprostřed – nic nepřesouvám)',p.v);return} /* jen poslední cena dole na papíře */
+  P.filter(p=>!A.some(a=>a.pr===p)).forEach(p=>{if(p.cy<lowest-.005){log('INFO','čtení: cena bez čárek = 1 ks',p.v);A.push({g:{c:1,box:p.box.slice(),note:''},pr:p,note:'Cena bez čárek = 1 ks.',q:0,cont:false,solo:1});return} /* jen poslední cena dole na papíře */
     const cand=A.filter(a=>a.cont&&a.g.box[3]<=p.box[1]+sp*.3&&p.box[1]-a.g.box[3]<sp*1.5&&a.g.box[0]<p.box[2]+.15).sort((a,b)=>b.g.box[3]-a.g.box[3])[0];
     if(cand){const old=cand.pr.v;cand.pr=p;cand.cont=false;cand.q=1;cand.note=`Cena ${p.v} je napsaná pod čárkami – přiřazeno k ${p.v} (podle pořadí čtení by patřily k ${old}). Zkontroluj.`;cand.alt=old}
-    else log('INFO','čtení: cena bez čárek',p.v)});
+    else{log('INFO','čtení: cena bez čárek = 1 ks',p.v);A.push({g:{c:1,box:p.box.slice(),note:''},pr:p,note:'Cena bez čárek = 1 ks.',q:0,cont:false,solo:1})}});
   const byPrice=new Map(),out=[];
   for(const a of A){const g=a.g,pr=a.pr;
     if(byPrice.has(pr.k)){const r=byPrice.get(pr.k);r.c+=g.c;r.lc+=g.c;r.box=[Math.min(r.box[0],g.box[0]),Math.min(r.box[1],g.box[1]),Math.max(r.box[2],g.box[2]),Math.max(r.box[3],g.box[3])];r.q=r.q||a.q;if(a.note)r.note=(r.note?r.note+' · ':'')+a.note;continue}
-    const r={p:pr.v,c:g.c,q:a.q||pr.q?1:0,note:[a.note,g.note].filter(Boolean).join(' · '),box:g.box.slice(),pbox:pr.box,spots:[],ph,ai:1,pai:pr.v,pq:pr.q?1:0,palts:[...(a.alt?[a.alt]:[]),...(pr.alts||[])],nopr:1,lc:g.c};
+    const r={solo:a.solo||0,p:pr.v,c:g.c,q:a.q||pr.q?1:0,note:[a.note,g.note].filter(Boolean).join(' · '),box:g.box.slice(),pbox:pr.box,spots:[],ph,ai:1,pai:pr.v,pq:pr.q?1:0,palts:[...(a.alt?[a.alt]:[]),...(pr.alts||[])],nopr:1,lc:g.c};
     byPrice.set(pr.k,r);out.push(r)}
   return out.sort((a,b)=>(a.pbox[1]-b.pbox[1])||(a.pbox[0]-b.pbox[0]))}
 async function sceneRead(blob,ph,signal){const parts=[{text:SCENE_PROMPT()},{inline_data:{mime_type:'image/jpeg',data:await b64(blob)}},...hwParts()];
@@ -938,19 +938,12 @@ async function readPhoto(pid,ph,status,signal){
   if(settings.readMode!=='exact'&&rows.length&&rows.every(x=>x.nopr)){
     /* počty z celé fotky jsou hrubé → každý řádek ještě jednou spočítat ze zvětšeného výřezu (1 dotaz na všechny řádky) */
     try{status('Počítám čárky ve zvětšených výřezech…',2);const fimg=await imgFromBlob((await shrink(rec.blob,2400,.9)).blob);const crops=[];for(const x of rows)crops.push(await cropRow(fimg,x.box,null));
-      const idx=rows.map((x,i)=>i);const A=await countPass(rows,crops,idx,signal);
-      rows.forEach((x,i)=>{const a=A[i];x.ga=a&&a.g&&a.g.length?a.g:null;x.gb=null;x.bad=(a&&a.bad)||[];x.pts=a&&a.pts||null;if(!a)return;
+      const idx=rows.map((x,i)=>i).filter(i=>!rows[i].solo);const A=idx.length?await countPass(rows,crops,idx,signal):{};
+      rows.forEach((x,i)=>{if(x.solo)return;const a=A[i];x.ga=a&&a.g&&a.g.length?a.g:null;x.gb=null;x.bad=(a&&a.bad)||[];x.pts=a&&a.pts||null;if(!a)return;
         if(a.c===x.lc){x.c=a.c;if(a.q){x.q=1;x.note=(x.note?x.note+' · ':'')+(a.n||'AI si tu není jistá')}}
         else{x.c=a.c;x.q=1;x.alts=[...new Set([a.c,x.lc])].sort((m,n)=>m-n);x.note=`Celá fotka: ${x.lc}, zvětšený výřez: ${a.c}. Přepočítej (Ťukat čárky).`+(x.note?' · '+x.note:'')}})}
     catch(e){if(e&&e.name==='AbortError')throw e;log('VAROV','přepočet výřezů selhal – beru počty z celé fotky',errInfo(e));rows.forEach(x=>{x.q=1;x.note='Počet jen z celé fotky – zkontroluj.'})}
-    /* třetí, nezávislý názor: počítání přímo v telefonu (zdarma, hned). Shodne-li se s jedním z počtů AI, platí; tečky jsou pak přesně na čárkách */
-    status('Kontroluji počty v telefonu…',2);
-    for(const x of rows){if(!x.box)continue;try{const t=await localCount(fimg,x.box,x.pbox);const ai=[x.c,x.lc].filter(v=>v!=null);
-      x.tc=t.c;
-      if(t.c>0&&ai.includes(t.c)){if(x.c!==t.c){x.note=`AI: ${x.c} a ${x.lc}, telefon: ${t.c} → beru ${t.c}.`}x.c=t.c;x.pts=t.pts;x.local=1;
-        const all=new Set([...ai,t.c]);if(all.size===1&&!x.pq){x.q=0;x.alts=null}else if(!x.pq&&!t.unsure){x.q=0;x.alts=null}}
-      else if(t.c>0){x.q=1;x.alts=[...new Set([...ai,t.c])].sort((m,n)=>m-n);x.note=`AI: ${[...new Set(ai)].join(' / ')}, telefon: ${t.c}. Zkontroluj tečky nebo Ťukat čárky.`;if(!x.pts||!x.pts.length){x.pts=t.pts;x.local=1}}}
-      catch(e){log('VAROV','počítání v telefonu selhalo',errInfo(e))}}
+    await localVerify(rows,fimg,status);
     log('INFO','čtení: AI × telefon',rows.map(x=>[x.p,x.lc,x.c,x.tc,x.q?'?':'ok']));
     rows.forEach(x=>{if(x.q&&!x.note)x.note='AI si tu není jistá – zkontroluj počet.'});
     fixPrices(rows);rows.sort((a,b)=>(a.box[1]-b.box[1])||(a.box[0]-b.box[0]));status('Hotovo',3);
@@ -966,6 +959,7 @@ async function readPhoto(pid,ph,status,signal){
     if(add.length){log('INFO','úplnost: doplněno',add.map(x=>[x.p,x.c]));const cnt=await countRows(add,fimg,signal,status);cnt.forEach(x=>{if(!x.q){x.q=1;x.note=x.note+' – zkontroluj.'}});kept=[...kept,...cnt]}}
   catch(e){if(e&&e.name==='AbortError')throw e;log('VAROV','kontrola úplnosti selhala',errInfo(e))}
   kept.sort((a,b)=>a.box&&b.box?(a.box[1]-b.box[1])||(a.box[0]-b.box[0]):0);
+  try{await localVerify(kept,fimg,status);log('INFO','čtení: AI × telefon',kept.map(x=>[x.p,x.lc,x.c,x.tc,x.q?'?':'ok']))}catch(e){}
   status('Hotovo',3);
   if(!kept.length)throw{code:'empty',msg:'Na fotce jsem nenašel žádné čárky'};
   fixPrices(kept);log('INFO','čtení: výsledek',kept.map(x=>[x.p,x.c,x.q?'?':'ok']));return kept;
@@ -1091,10 +1085,20 @@ Když nic nechybí, vrať {"rows":[]}. Odpověz POUZE JSONem: {"rows":[{"price":
   const d=parseJSON(raw);if(d&&!Array.isArray(d.rows))d.rows=rowsOfJSON(d);const ov=(p,q)=>{const ix=Math.max(0,Math.min(p[2],q[2])-Math.max(p[0],q[0])),iy=Math.max(0,Math.min(p[3],q[3])-Math.max(p[1],q[1]));const ar=(p[2]-p[0])*(p[3]-p[1])||1e-6;return ix*iy/ar};
   return (d&&Array.isArray(d.rows)?d.rows:[]).map(x=>({x,b:readBox(x)})).filter(o=>o.b&&num(o.x.price)>0&&num(o.x.count)>0&&!rows.some(r=>r.box&&ov(o.b,r.box)>.5))
     .map(({x,b})=>({p:x.own_price===false?nearestPrice(b,rows,num(x.price)):num(x.price),c:num(x.count),q:0,note:('Doplněno kontrolou úplnosti'+(x.note?': '+String(x.note).slice(0,120):'')),box:b,spots:[],ph,ai:1,pai:num(x.price),pq:0,palts:[],cover:1}))}
+async function localVerify(rows,fimg,status){
+/* třetí, nezávislý názor: počítání přímo v telefonu (zdarma, hned). Shodne-li se s jedním z počtů AI, platí; tečky jsou pak přesně na čárkách */
+  status('Kontroluji počty v telefonu…',2);
+  for(const x of rows){if(!x.box||x.solo)continue;try{const t=await localCount(fimg,x.box,x.pbox);const ai=[x.c,x.lc].filter(v=>v!=null&&v>0);if(x.solo)continue;
+      x.tc=t.c;
+      if(t.c>0&&ai.includes(t.c)){if(x.c!==t.c){x.note=`AI: ${x.c} a ${x.lc}, telefon: ${t.c} → beru ${t.c}.`}x.c=t.c;x.pts=t.pts;x.local=1;
+        const all=new Set([...ai,t.c]);if(all.size===1&&!x.pq){x.q=0;x.alts=null}else if(!x.pq&&!t.unsure){x.q=0;x.alts=null}}
+      else if(t.c>0){x.q=1;x.alts=[...new Set([...ai,t.c])].sort((m,n)=>m-n);x.note=`AI: ${[...new Set(ai)].join(' / ')}, telefon: ${t.c}. Zkontroluj tečky nebo Ťukat čárky.`;if(!x.pts||!x.pts.length){x.pts=t.pts;x.local=1}}}
+      catch(e){log('VAROV','počítání v telefonu selhalo',errInfo(e))}}
+}
 /* dvojí přepočet řádků + sloučení + úklid */
 async function countRows(rows,fimg,signal,status){
   const crops=[];for(const x of rows)crops.push(x.box?await cropRow(fimg,x.box,x.pbox):null);
-  const idx=rows.map((x,i)=>i).filter(i=>crops[i]);let A={},B={};
+  const idx=rows.map((x,i)=>i).filter(i=>crops[i]&&!rows[i].solo);let A={},B={};
   const base=idx.length&&idx.every(i=>rows[i].nopr&&rows[i].lc>0);
   if(base){/* skupiny z 1. průchodu už mají počet → stačí jeden přepočet, druhý jen kde se liší */
     status&&status(`Přepočítávám ${idx.length} ${plur(idx.length,'skupinu','skupiny','skupin')} čárek…`,2);
