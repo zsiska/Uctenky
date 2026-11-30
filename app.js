@@ -21,7 +21,7 @@ const fmtD=d=>{if(!d)return'';const [y,m,dd]=d.split('-');return `${+dd}. ${+m}.
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const num=v=>Math.max(0,parseInt(String(v).replace(/\D/g,''))||0);
 const plur=(n,a,b,c)=>n===1?a:n>=2&&n<=4?b:c;
-const APP_VER=70;
+const APP_VER=71;
 const DEF_PRICES=[55,35,40,30,28,25,20,18];
 
 /* ---------- IndexedDB ---------- */
@@ -940,7 +940,7 @@ async function readPhoto(pid,ph,status,signal){
         else{x.c=a.c;x.q=1;x.alts=[...new Set([a.c,x.lc])].sort((m,n)=>m-n);x.note=`Celá fotka: ${x.lc}, zvětšený výřez: ${a.c}. Přepočítej (Ťukat čárky).`+(x.note?' · '+x.note:'')}})}
     catch(e){if(e&&e.name==='AbortError')throw e;log('VAROV','přepočet výřezů selhal – beru počty z celé fotky',errInfo(e));rows.forEach(x=>{x.q=1;x.note='Počet jen z celé fotky – zkontroluj.'})}
     await localVerify(rows,fimg,status);
-    {status('Kontroluji celý papír…',2);const r2=await addStrays(rows,fimg,ph);rows.length=0;rows.push(...r2)}
+    try{status('Kontroluji celý papír…',2);const r2=await addStrays(rows,fimg,ph);rows.length=0;rows.push(...r2)}catch(e){log('VAROV','kontrola papíru selhala',errInfo(e))}
     log('INFO','čtení: AI × telefon',rows.map(x=>[x.p,x.lc,x.c,x.tc,x.q?'?':'ok']));
     rows.forEach(x=>{if(x.q&&!x.note)x.note='AI si tu není jistá – zkontroluj počet.'});
     fixPrices(rows);rows.sort((a,b)=>(a.box[1]-b.box[1])||(a.box[0]-b.box[0]));status('Hotovo',3);
@@ -958,7 +958,8 @@ async function readPhoto(pid,ph,status,signal){
   kept.forEach(x=>{if(!x.box||!x.pbox)return;const ix=Math.max(0,Math.min(x.box[2],x.pbox[2])-Math.max(x.box[0],x.pbox[0])),iy=Math.max(0,Math.min(x.box[3],x.pbox[3])-Math.max(x.box[1],x.pbox[1]));const ar=(x.box[2]-x.box[0])*(x.box[3]-x.box[1])||1;
     if(ix*iy/ar>.6){x.solo=1;x.c=1;x.q=0;x.alts=null;x.pts=null;x.note='Cena bez čárek = 1 ks.';log('INFO','čtení: řádek je jen cena → 1 ks',x.p)}});
   kept.sort((a,b)=>a.box&&b.box?(a.box[1]-b.box[1])||(a.box[0]-b.box[0]):0);
-  try{await localVerify(kept,fimg,status);status('Kontroluji celý papír…',2);kept=await addStrays(kept,fimg,ph);log('INFO','čtení: AI × telefon',kept.map(x=>[x.p,x.lc,x.c,x.tc,x.q?'?':'ok']))}catch(e){}
+  try{await localVerify(kept,fimg,status)}catch(e){log('VAROV','kontrola v telefonu selhala',errInfo(e))}
+  try{status('Kontroluji celý papír…',2);kept=await addStrays(kept,fimg,ph);log('INFO','čtení: AI × telefon',kept.map(x=>[x.p,x.lc,x.c,x.tc,x.q?'?':'ok']))}catch(e){log('VAROV','kontrola papíru selhala',errInfo(e))}
   status('Hotovo',3);
   if(!kept.length)throw{code:'empty',msg:'Na fotce jsem nenašel žádné čárky'};
   fixPrices(kept);log('INFO','čtení: výsledek',kept.map(x=>[x.p,x.c,x.q?'?':'ok']));return kept;
@@ -1111,16 +1112,22 @@ function findStrokes(img){
 
 /* čárky na papíře, které nejsou v žádném řádku: na řádku ceny bez čárek → k té ceně; jinde → vlastní řádek s poslední cenou před nimi */
 async function addStrays(rows,fimg,ph){let F;try{F=findStrokes(fimg)}catch(e){log('VAROV','hledání čárek mimo řádky selhalo',errInfo(e));return rows}
-  if(!F||!F.strokes.length)return rows;const R=rows.filter(x=>x.box);if(!R.length)return rows;
+  log('INFO','kontrola papíru',F?{tahu:F.strokes.length}:'papír nenalezen');if(!F||!F.strokes.length)return rows;const R=rows.filter(x=>x.box);if(!R.length)return rows;
   const ex=(b,mx,my)=>[b[0]-mx,b[1]-my,b[2]+mx,b[3]+my];const inside=(p,b)=>p[0]>=b[0]&&p[0]<=b[2]&&p[1]>=b[1]&&p[1]<=b[3];
   const hs=R.filter(x=>!x.solo).map(x=>x.box[3]-x.box[1]).sort((a,b)=>a-b);const rh=hs.length?hs[Math.floor(hs.length/2)]:.05;
-  const cov=[];R.forEach(x=>{if(x.pbox){const pw=x.pbox[2]-x.pbox[0],py=(x.pbox[3]-x.pbox[1])*.3;cov.push([x.pbox[0]-Math.max(.015,pw*.6),x.pbox[1]-py,x.pbox[2]+.01,x.pbox[3]+py])}if(!x.solo)cov.push(ex(x.box,.015,(x.box[3]-x.box[1])*.25));else cov.push(ex(x.pbox||x.box,.01,.01))});
+  const cov=[];R.forEach(x=>{if(x.pbox){const pw=x.pbox[2]-x.pbox[0],py=(x.pbox[3]-x.pbox[1])*.3;cov.push([x.pbox[0]-Math.max(.015,pw*.6),x.pbox[1]-py,x.pbox[2]-(x.solo?pw*.2:-.01),x.pbox[3]+py])}if(!x.solo)cov.push(ex(x.box,.015,(x.box[3]-x.box[1])*.25));else{const b=x.pbox||x.box;cov.push([b[0]-.01,b[1]-.01,b[2]-(b[2]-b[0])*.2,b[3]+.01])}});
   const S=F.strokes.filter(s=>{const c=[(s.box[0]+s.box[2])/2,(s.box[1]+s.box[3])/2];return (s.box[3]-s.box[1])>=rh*.35&&!cov.some(b=>inside(c,b))});
   if(!S.length)return rows;
+  /* kusy jedné přerušené čárky (slabá tužka) spojit: překrývají se vodorovně a navazují svisle */
+  for(let ch=true;ch;){ch=false;for(let i=0;i<S.length&&!ch;i++)for(let j=i+1;j<S.length&&!ch;j++){const a=S[i].box,b=S[j].box;const hx=Math.min(a[2],b[2])-Math.max(a[0],b[0]);const gap=Math.max(a[1],b[1])-Math.min(a[3],b[3]);
+    if(hx>-.008&&gap<Math.min(.02,Math.min(a[3]-a[1],b[3]-b[1])*.5)&&gap>-Math.min(a[3]-a[1],b[3]-b[1])*.5){S[i]={box:[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])],n:S[i].n+S[j].n};S.splice(j,1);ch=true}}}
   /* do řádků podle svislého překryvu */
   S.sort((a,b)=>(a.box[1]+a.box[3])-(b.box[1]+b.box[3]));const G=[];
   for(const s of S){const g=G.find(g=>Math.min(g.box[3],s.box[3])-Math.max(g.box[1],s.box[1])>Math.min(g.box[3]-g.box[1],s.box[3]-s.box[1])*.4);
     if(g){g.n++;g.box=[Math.min(g.box[0],s.box[0]),Math.min(g.box[1],s.box[1]),Math.max(g.box[2],s.box[2]),Math.max(g.box[3],s.box[3])]}else G.push({n:1,box:s.box.slice()})}
+  /* řádek, který jen navazuje těsně pod předchozím (spodní kusy slabých čárek), patří k němu */
+  G.sort((a,b)=>a.box[1]-b.box[1]);for(let i=1;i<G.length;i++){const a=G[i-1],b=G[i];const hx=Math.min(a.box[2],b.box[2])-Math.max(a.box[0],b.box[0]);
+    if(hx>-.01&&b.box[1]-a.box[3]<.02&&(b.box[3]-b.box[1])<(a.box[3]-a.box[1])*.8){a.box=[Math.min(a.box[0],b.box[0]),a.box[1],Math.max(a.box[2],b.box[2]),Math.max(a.box[3],b.box[3])];G.splice(i,1);i--}}
   log('INFO','kontrola papíru: čárky mimo řádky',G.map(g=>[g.n,g.box.map(v=>+v.toFixed(2))]));
   const out=rows.slice();
   for(const g of G){const cy=(g.box[1]+g.box[3])/2;const ov=b=>Math.min(b[3],g.box[3])-Math.max(b[1],g.box[1])>Math.min(b[3]-b[1],g.box[3]-g.box[1])*.35;
@@ -1128,7 +1135,7 @@ async function addStrays(rows,fimg,ph){let F;try{F=findStrokes(fimg)}catch(e){lo
     const solo=out.filter(x=>x.solo&&x.box&&ov(x.pbox||x.box)&&(x.pbox||x.box)[0]<g.box[0]).sort((a,b)=>(b.pbox||b.box)[2]-(a.pbox||a.box)[2])[0];
     const same=!solo&&out.filter(x=>!x.solo&&x.box&&ov(x.box)&&x.box[0]<g.box[0]).sort((a,b)=>b.box[2]-a.box[2])[0];
     const nb=t=>[Math.min(t.box[0],g.box[0]-.005),Math.min(t.box[1],g.box[1]),Math.max(t.box[2],g.box[2]+.005),Math.max(t.box[3],g.box[3])];
-    if(solo){const pb=solo.pbox||solo.box;const box=[pb[0],Math.min(pb[1],g.box[1]),g.box[2]+.005,Math.max(pb[3],g.box[3])];const t=await localCount(fimg,box,pb);
+    if(solo){const pb0=solo.pbox||solo.box;const pb=[pb0[0],pb0[1],Math.min(pb0[2]-(pb0[2]-pb0[0])*.2,g.box[0]-.003),pb0[3]];const box=[pb[0],Math.min(pb[1],g.box[1]),g.box[2]+.005,Math.max(pb[3],g.box[3])];const t=await localCount(fimg,box,pb);
       solo.solo=0;solo.box=box;solo.pbox=pb;solo.c=t.c||g.n;solo.lc=solo.c;solo.pts=t.pts;solo.local=1;solo.tc=t.c;solo.q=t.c&&t.c===g.n?0:1;solo.alts=solo.q?[...new Set([t.c,g.n])].filter(Boolean).sort((a,b)=>a-b):null;solo.note=`Čárky za cenou dopočítány v telefonu (${solo.c}).`;continue}
     if(same){const box=nb(same);const t=await localCount(fimg,box,same.pbox);same.box=box;same.q=1;same.note=(same.note?same.note+' · ':'')+`Vpravo byly ještě čárky mimo rámeček – telefon: ${t.c}, zkontroluj.`;same.alts=[...new Set([same.c,t.c].filter(Boolean))].sort((a,b)=>a-b);same.tc=t.c;continue}
     if(out.some(x=>x.box&&(ov(x.box)||(x.pbox&&ov(x.pbox))))){/* na řádku už něco je, ale nesedí to – jen upozornit */
@@ -1242,7 +1249,7 @@ async function runAI(auto){
     st.className='status ok';const secs=Math.round((Date.now()-t0)/1000);log('INFO','čtení trvalo',{s:secs,rezim:settings.readMode||'fast'});st.textContent=`Hotovo za ${secs} s: ${rows.length} ${plur(rows.length,'řádek','řádky','řádků')}, ${q} ks, ${kc(t)}. Ke kontrole: ${f}.`;
     pr.textContent=rows.map(x=>`${x.p} Kč × ${x.c}${x.q?'  ⚠ '+x.note:''}`).join('\n');
     $('arep').disabled=$('aadd').disabled=false;
-    if(auto&&!rowsOf(r).some(x=>(x.ph||0)===curPhoto)){setTimeout(()=>applyAI(true,true),500)}
+    const mine=rowsOf(r).filter(x=>(x.ph||0)===curPhoto);if(!mine.length||mine.every(x=>x.ai||x.stray)){setTimeout(()=>applyAI(true,true),500)} /* staré čtení AI se nahradí samo */
   }catch(e){clearInterval(tick);prog.hidden=true;log('CHYBA','čtení selhalo ve fázi: '+stage,errInfo(e));if(e&&e.name!=='AbortError'){$('aloc').hidden=false;$('aloc').textContent=rowsOf(r).some(x=>x.box&&(x.ph||0)===curPhoto)?'📱 Spočítat v telefonu':'📱 Počítat bez AI (označím řádky prstem)'}st.className='status err';st.textContent=aiErr(e)+(stage?` [fáze: ${stage}]`:'');$('aretry').hidden=false;if(e&&e.name!=='AbortError'&&!navigator.onLine){r.pendingAI=true;save(r);st.textContent+=' Přečtu ji sám, až bude internet.'}}
   finally{$('astop').hidden=true;aiCtl=null;aiChunk=null}
 }
@@ -1660,7 +1667,11 @@ app.addEventListener('click',e=>{
   if(a==='delphoto'){ask('Smazat fotku?','Fotka se smaže natrvalo. Řádky zůstanou, jen bez vyznačení na fotce.','Smazat',async()=>{const p=r.photos[curPhoto];r.photos=r.photos.filter((_,i)=>i!==curPhoto);r.rows=rowsOf(r).map(x=>{if((x.ph||0)===curPhoto)return{...x,box:null,spots:[]};if((x.ph||0)>curPhoto)return{...x,ph:x.ph-1};return x});if(p)await delPhotoData(p.id);curPhoto=0;save(r);render()});return}
   if(a==='reboot'){reboot();return}
   if(a==='localall'){const r=getR(curId);const idx=rowsOf(r).map((x,i)=>i).filter(i=>{const x=rowsOf(r)[i];return x.box&&(x.ph||0)===curPhoto});toast(`Počítám ${idx.length} ${plur(idx.length,'řádek','řádky','řádků')} v telefonu…`);
-    (async()=>{for(const i of idx)await doLocal(r,i,true);render();const f=rowsOf(r).filter(x=>x.q).length;toast(`Hotovo v telefonu. Ke kontrole: ${f}`)})();return}
+    (async()=>{for(const i of idx)await doLocal(r,i,true);
+      try{const p=(r.photos||[])[curPhoto];const rec=p&&await getOne('photos',p.id);if(rec){const img=await imgFromBlob((await shrink(rec.blob,2400,.9)).blob);const mine=rowsOf(r).filter(x=>x.box&&(x.ph||0)===curPhoto);
+        const n0=mine.length;const res=await addStrays(mine.map(x=>({...x})),img,curPhoto);r.rows=[...rowsOf(r).filter(x=>!(x.box&&(x.ph||0)===curPhoto)),...res];save(r);if(res.length>n0)toast(`Kontrola papíru: doplněno ${res.length-n0} ${plur(res.length-n0,'řádek','řádky','řádků')} čárek`)}}
+      catch(e){log('VAROV','kontrola papíru (v telefonu) selhala',errInfo(e))}
+      render();const f=rowsOf(r).filter(x=>x.q).length;toast(`Hotovo v telefonu. Ke kontrole: ${f}`)})();return}
   if(a==='addfix'){const f=num($('fxf').value),t=num($('fxt').value);if(!f||!t||f===t){toast('Vyplň obě ceny',true);return}settings.priceFix=[...(settings.priceFix||[]).filter(x=>+x.from!==f),{from:f,to:t}];saveSettings();toast(`Pravidlo ${f} → ${t} přidáno`);render();return}
   if(a==='delfix'){settings.priceFix=(settings.priceFix||[]).filter((_,k)=>k!==+b.dataset.k);saveSettings();render();return}
   if(a==='delhw'){hwSamples=hwSamples.filter(s=>s.id!==b.dataset.k);saveHw();render();return}
